@@ -8,10 +8,11 @@ import Toolbar from "@mui/material/Toolbar";
 import Typography from "@mui/material/Typography";
 import type { LibraryBrand } from "../../library/types";
 import { text } from "../../text";
+import { appAssetPath } from "../../app/basePath";
 import { BrandIcon } from "./Credit";
 
 function BrandMark() {
-  return <img className="brand-mark" src="/icon.svg" alt="" />;
+  return <img className="brand-mark" src={appAssetPath("icon.svg", import.meta.env.BASE_URL)} alt="" />;
 }
 
 export function AppBar(props: {

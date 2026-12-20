@@ -12,3 +12,8 @@ export function appHomePath(base = "/"): string {
 export function appRedirectUri(origin: string, base = "/"): string {
   return `${origin}${appBasePath(base)}callback`;
 }
+
+/** A public file that stays inside the GitHub Pages project folder. */
+export function appAssetPath(path: string, base = "/"): string {
+  return `${appBasePath(base)}${path.replace(/^\//, "")}`;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appBasePath, appHomePath, appRedirectUri } from "../../src/app/basePath";
+import { appAssetPath, appBasePath, appHomePath, appRedirectUri } from "../../src/app/basePath";
 
 describe("GitHub Pages base path", () => {
   it("keeps the local app at the site root", () => {
@@ -14,5 +14,11 @@ describe("GitHub Pages base path", () => {
     expect(appRedirectUri("https://temanedge95.github.io", "/genre-box/")).toBe(
       "https://temanedge95.github.io/genre-box/callback",
     );
+  });
+
+  it("loads public files from the GitHub Pages folder", () => {
+    expect(appAssetPath("icon.svg", "/")).toBe("/icon.svg");
+    expect(appAssetPath("icon.svg", "/genre-box/")).toBe("/genre-box/icon.svg");
+    expect(appAssetPath("/icon.svg", "/genre-box/")).toBe("/genre-box/icon.svg");
   });
 });
