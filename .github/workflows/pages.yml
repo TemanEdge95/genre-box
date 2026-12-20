@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -27,6 +27,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Raise the app version
+        run: |
+          node src/app/bumpVersion.ts
+          git add src/app/version.ts package.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Raise the app version for this GitHub Pages update. [skip ci]"
+          git push
       - run: VITE_DISCOGS_KEY= VITE_DISCOGS_SECRET= npx vite build --base /genre-box/
       - run: cp dist/index.html dist/404.html
       - uses: actions/configure-pages@v5

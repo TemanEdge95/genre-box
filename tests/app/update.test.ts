@@ -70,6 +70,18 @@ describe("app update", () => {
     expect(onUpdating).not.toHaveBeenCalled();
   });
 
+  it("watches the service worker inside the GitHub Pages folder", async () => {
+    const { serviceWorker } = container({});
+    watchAppUpdate({
+      serviceWorker: serviceWorker as unknown as ServiceWorkerContainer,
+      onUpdating: vi.fn(),
+      reload: vi.fn(),
+      base: "/genre-box/",
+    });
+    await Promise.resolve();
+    expect(serviceWorker.register).toHaveBeenCalledWith("/genre-box/sw.js", { scope: "/genre-box/" });
+  });
+
   it("keeps the wait screen up before reloading", async () => {
     vi.useFakeTimers();
     const { serviceWorker, registration } = container({});

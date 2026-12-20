@@ -1,3 +1,5 @@
+import { appAssetPath, appBasePath } from "./basePath";
+
 const WAIT_MS = 3000;
 
 /** Watch for a newer installed app, then reload once it takes over. */
@@ -5,6 +7,7 @@ export function watchAppUpdate(hooks: {
   onUpdating: () => void;
   reload?: () => void;
   serviceWorker?: ServiceWorkerContainer;
+  base?: string;
 }) {
   const serviceWorker = hooks.serviceWorker ?? (typeof navigator === "undefined" ? undefined : navigator.serviceWorker);
   if (!serviceWorker) return;
@@ -42,7 +45,7 @@ export function watchAppUpdate(hooks: {
     void registration.update();
   };
 
-  void serviceWorker.register("/sw.js").then(watchRegistration);
+  void serviceWorker.register(appAssetPath("sw.js", hooks.base), { scope: appBasePath(hooks.base) }).then(watchRegistration);
 
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => {

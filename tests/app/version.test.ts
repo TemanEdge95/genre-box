@@ -49,4 +49,14 @@ describe("app version", () => {
     expect(pkg.scripts.github).toMatch(/vite build/);
     expect(pkg.scripts["pages-deploy"] ?? "").not.toMatch(/wrangler|cloudflare/i);
   });
+
+  it("raises the version on each GitHub Pages build and keeps that number in the repo", async () => {
+    const workflow = await readFile(".github/workflows/pages.yml", "utf8");
+    const bump = workflow.indexOf("bumpVersion");
+    const build = workflow.indexOf("vite build");
+    expect(bump).toBeGreaterThan(-1);
+    expect(build).toBeGreaterThan(bump);
+    expect(workflow).toMatch(/\[skip ci\]/);
+    expect(workflow).toMatch(/git push/);
+  });
 });

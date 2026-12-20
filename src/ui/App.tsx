@@ -196,7 +196,7 @@ function Shell({ controller }: { controller: AppController }) {
   }
 
   useEffect(() => {
-    watchAppUpdate({ onUpdating: () => setUpdating(true) });
+    watchAppUpdate({ onUpdating: () => setUpdating(true), base: import.meta.env.BASE_URL });
   }, []);
 
   useEffect(() => {
