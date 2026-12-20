@@ -1,21 +1,27 @@
 import type { GenreSuggestion } from "../genres/types";
 import type { ArtistRef, LibraryItem } from "../library/types";
 import type { ArtistTagRecord, GroupTagRecord, TrackTagRecord } from "../memory/types";
-import { sameTags, uniqueTags, type Tag } from "./normalize";
+import { uniqueTags, type Tag } from "./normalize";
 
 export type { ArtistTagRecord, GroupTagRecord, TrackTagRecord };
 
 export type Resolution =
-  | { status: "ready"; tags: Tag[]; reason: "group" | "artists" | "track" }
+  | { status: "ready"; tags: Tag[]; reason: "group" | "artists" | "track" | "playlists" }
   | { status: "ask"; suggestions: Tag[] };
 
-function artistIdsOf(artists: readonly ArtistRef[]): string[] {
-  return [...new Set(artists.map((artist) => artist.id).filter(Boolean))].sort();
+/** The first credited artist with an id, or the only artist when the track has one. */
+export function mainArtistOf(artists: readonly ArtistRef[]): ArtistRef | undefined {
+  return artists.find((artist) => artist.id);
+}
+
+export function artistIdsOf(artists: readonly ArtistRef[]): string[] {
+  const main = mainArtistOf(artists);
+  return main ? [main.id] : [];
 }
 
 export function rankSuggestions(input: {
   artists: readonly ArtistRef[];
-  saved: readonly ArtistTagRecord[];
+  saved: ReadonlyArray<{ artistId: string; tags: readonly Tag[] }>;
   genreByArtistId: ReadonlyMap<string, GenreSuggestion[]>;
 }): Tag[] {
   const scores = new Map<string, { artists: Set<string>; weight: number; saved: boolean }>();
@@ -42,7 +48,7 @@ export function rankSuggestions(input: {
     return left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0;
   });
   const saved = ranked.filter((entry) => entry[1].saved).map(([tag]) => tag);
-  const extra = ranked.filter((entry) => !entry[1].saved).slice(0, 8).map(([tag]) => tag);
+  const extra = ranked.filter((entry) => !entry[1].saved).map(([tag]) => tag);
   return [...saved, ...extra];
 }
 
@@ -52,35 +58,52 @@ export function resolveItem(input: {
   savedArtists: ArtistTagRecord[];
   track: TrackTagRecord | null;
   genreByArtistId: ReadonlyMap<string, GenreSuggestion[]>;
+  /**
+   * The tags of the user's tagged playlists that already hold the artist. A playlist tag is used
+   * on its own only when the genre lookup for that artist also lists it.
+   */
+  playlistTagsByArtistId?: ReadonlyMap<string, readonly Tag[]>;
+  excluded?: readonly Tag[];
 }): Resolution {
+  const banned = new Set(input.excluded ?? []);
+  const kept = (tags: readonly Tag[]) => uniqueTags(tags).filter((tag) => !banned.has(tag));
   const artistIds = artistIdsOf(input.item.artists);
-  if (artistIds.length === 0) {
-    if (input.track && input.track.tags.length > 0) {
-      return { status: "ready", tags: uniqueTags(input.track.tags), reason: "track" };
-    }
-    return { status: "ask", suggestions: [] };
+  if (artistIds.length === 0) return { status: "ask", suggestions: [] };
+  const fromPlaylists = (id: string): Tag[] => kept(input.playlistTagsByArtistId?.get(id) ?? []);
+  const genreTags = (id: string): Set<Tag> =>
+    new Set(kept((input.genreByArtistId.get(id) ?? []).map((suggestion) => suggestion.tag)));
+  const confirmedPlaylists = (id: string): Tag[] => fromPlaylists(id).filter((tag) => genreTags(id).has(tag));
+  // The first artist on the track decides. A guest does not block the track, and does not add tags.
+  const mainId = input.item.artists.find((artist) => artist.id)?.id;
+  const mainTags = mainId ? confirmedPlaylists(mainId) : [];
+  if (mainId && mainTags.length > 0) {
+    return { status: "ready", tags: mainTags, reason: "playlists" };
   }
-  if (input.group && input.group.tags.length > 0 && sameTags(input.group.artistIds, artistIds)) {
-    return { status: "ready", tags: uniqueTags(input.group.tags), reason: "group" };
-  }
-  const savedById = new Map(
-    input.savedArtists.filter((record) => record.tags.length > 0).map((record) => [record.artistId, record]),
+  const genreByArtistId = new Map(
+    [...input.genreByArtistId].map(([artistId, suggestions]) => [
+      artistId,
+      suggestions.filter((suggestion) => !banned.has(suggestion.tag)),
+    ]),
   );
-  if (artistIds.every((id) => savedById.has(id))) {
-    const sets = artistIds.map((id) => uniqueTags(savedById.get(id)!.tags));
-    if (sets.every((set) => sameTags(set, sets[0] ?? []))) {
-      return { status: "ready", tags: sets[0] ?? [], reason: "artists" };
-    }
-  }
+  const main = mainArtistOf(input.item.artists);
   return {
     status: "ask",
     suggestions: rankSuggestions({
-      artists: input.item.artists,
-      saved: [...savedById.values()],
-      genreByArtistId: input.genreByArtistId,
+      artists: main ? [main] : [],
+      saved: artistIds.flatMap((artistId) => {
+        const tags = fromPlaylists(artistId);
+        return tags.length > 0 ? [{ artistId, tags }] : [];
+      }),
+      genreByArtistId,
     }),
   };
 }
+
+/**
+ * What one saved choice covers. `track` is this track alone. `artist` is every track by the same
+ * artists on the open plan.
+ */
+export type ChoiceScope = "track" | "artist";
 
 export function recordsForChoice(input: {
   providerId: string;
@@ -89,6 +112,8 @@ export function recordsForChoice(input: {
   existingArtistIds: ReadonlySet<string>;
   tags: Tag[];
   now: string;
+  /** Defaults to `artist`. A track without artist ids can only be saved by itself. */
+  scope?: ChoiceScope;
 }): {
   group: GroupTagRecord | null;
   artists: ArtistTagRecord[];
@@ -96,14 +121,14 @@ export function recordsForChoice(input: {
 } {
   const tags = uniqueTags(input.tags);
   const ids = artistIdsOf(input.artists);
-  if (ids.length === 0) {
+  if (ids.length === 0 || input.scope === "track") {
     return {
       group: null,
       artists: [],
       track: { providerId: input.providerId, trackId: input.trackId, tags, updatedAt: input.now },
     };
   }
-  const names = new Map(input.artists.map((artist) => [artist.id, artist.name]));
+  const main = mainArtistOf(input.artists);
   return {
     group: { providerId: input.providerId, artistIds: ids, tags, updatedAt: input.now },
     artists: ids
@@ -111,7 +136,7 @@ export function recordsForChoice(input: {
       .map((id) => ({
         providerId: input.providerId,
         artistId: id,
-        artistName: names.get(id) ?? id,
+        artistName: main?.name ?? id,
         tags,
         updatedAt: input.now,
       })),

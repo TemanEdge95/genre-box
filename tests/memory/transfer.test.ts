@@ -8,6 +8,7 @@ describe("parseMemoryFile", () => {
       artistTags: [],
       groupTags: [],
       trackTags: [],
+      artistSources: [],
     });
   });
 

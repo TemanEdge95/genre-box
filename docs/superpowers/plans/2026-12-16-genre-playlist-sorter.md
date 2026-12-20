@@ -4,7 +4,7 @@
 
 **Goal:** Build a static PWA that copies tracks from a selected library playlist into every writable playlist whose description contains one of the track’s genre tags, after one confirmation, and remembers those choices on the device.
 
-**Architecture:** Screens talk to an app controller. The controller uses `LibraryProvider` and `GenreSource`. Only `src/main.tsx` constructs the Spotify and Last.fm implementations. Tag rules, planning, and memory are pure or storage-backed modules tested without network.
+**Architecture:** Screens talk to an app controller. The controller uses `LibraryProvider` and `GenreSource`. Only `src/main.tsx` constructs the Spotify and MusicBrainz implementations. Tag rules, planning, and memory are pure or storage-backed modules tested without network.
 
 **Tech Stack:** React 19.3.1, TypeScript 7.0.2, Vite 8.4.4, Vitest 5.1.2, vite-plugin-pwa 2.0.0, idb 8.0.4, fake-indexeddb 6.2.9.
 
@@ -26,12 +26,12 @@
 - Saving a choice overwrites the group set, fills artists who have no record with the whole set, and leaves existing artist records unchanged.
 - A music track with no artist ids uses a track record.
 - Episodes and local files are skipped and never written.
-- Saved tags are all shown. Last.fm adds at most 8 more, after the non-genre denylist.
+- Saved tags are all shown. MusicBrainz adds at most 8 more.
 - Import accepts only version 1 and replaces memory after confirmation.
 - Confirm re-reads writable playlists. A changed destination or create set returns the user to the plan. Row choices and edited create names are kept.
 - Adds skip tracks already present. Creates and adds for one tag do not cancel the others.
 - A library rate limit waits up to 5 times. IndexedDB failure blocks the app and does not scan.
-- The export file contains no Client ID, tokens, or Last.fm key.
+- The export file contains no Client ID or tokens.
 - Disconnect, or changing library credentials, clears the session and keeps tag memory.
 
 ---
@@ -49,8 +49,8 @@
 | `src/memory/types.ts` | Memory records and `TagMemory` |
 | `src/memory/transfer.ts` | Version-1 parse |
 | `src/memory/db.ts` | IndexedDB |
-| `src/genres/lastfm/map.ts` | Top-tag payload to suggestions |
-| `src/genres/lastfm/source.ts` | Last.fm `GenreSource` |
+| `src/genres/musicbrainz/map.ts` | Genre payload to suggestions |
+| `src/genres/musicbrainz/source.ts` | MusicBrainz `GenreSource` |
 | `src/app/scan.ts` | Read library, resolve, build plan |
 | `src/app/controller.ts` | The surface screens call |
 | `src/library/spotify/pkce.ts` | PKCE verifier and S256 challenge |

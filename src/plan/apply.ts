@@ -1,134 +1,175 @@
-import type { LibraryProvider } from "../library/types";
-import { buildPlan, decisionsFromPlan, destinationSignature, type Plan } from "./build";
+import { throwIfAborted } from "../app/abort";
+import { LibraryQuotaError, type LibraryItem, type LibraryProvider } from "../library/types";
+import { text } from "../text";
+import { identity, isPresent, presenceMarks } from "./presence";
+import type { Plan } from "./build";
 
 export interface ApplyResult {
-  created: Array<{ tag: string; playlistId: string; name: string }>;
+  created: Array<{ key: string; tags: string[]; playlistId: string; name: string }>;
   added: Array<{ playlistId: string; trackIds: string[] }>;
   alreadyPresent: Array<{ playlistId: string; trackIds: string[] }>;
-  failed: Array<{ tag?: string; playlistId?: string; trackIds: string[]; message: string }>;
+  failed: Array<{ key?: string; playlistId?: string; trackIds: string[]; message: string }>;
 }
 
-function idsForCreate(plan: Plan, tag: string): string[] {
+function idsForCreate(plan: Plan, key: string): string[] {
   return plan.rows
-    .filter((row) => row.destinations.some((destination) => destination.kind === "create" && destination.tag === tag))
+    .filter((row) => row.destinations.some((destination) => destination.kind === "create" && destination.key === key))
     .map((row) => row.item.id)
     .filter(Boolean);
 }
 
-export async function applyPlan(provider: LibraryProvider, plan: Plan): Promise<ApplyResult> {
+export async function applyPlan(
+  provider: LibraryProvider,
+  plan: Plan,
+  onProgress: (message: string) => void = () => {},
+  signal?: AbortSignal,
+): Promise<ApplyResult> {
   const result: ApplyResult = { created: [], added: [], alreadyPresent: [], failed: [] };
-  const createdByTag = new Map<string, string>();
-  for (const create of plan.creates) {
+  const createdByKey = new Map<string, string>();
+  for (const [index, create] of plan.creates.entries()) {
+    throwIfAborted(signal);
+    onProgress(text.progress.creatingPlaylists(index + 1, plan.creates.length, create.name));
     try {
-      const playlist = await provider.createPlaylist({
-        name: create.name,
-        description: create.description,
-        isPublic: false,
-      });
-      createdByTag.set(create.tag, playlist.id);
-      result.created.push({ tag: create.tag, playlistId: playlist.id, name: playlist.name });
+      const playlist = await provider.createPlaylist(
+        provider.tagging.newPlaylist({ name: create.name, tags: create.tags }),
+      );
+      createdByKey.set(create.key, playlist.id);
+      result.created.push({ key: create.key, tags: create.tags, playlistId: playlist.id, name: playlist.name });
     } catch (error) {
+      if (error instanceof LibraryQuotaError) throw error;
       result.failed.push({
-        tag: create.tag,
-        trackIds: idsForCreate(plan, create.tag),
-        message: error instanceof Error ? error.message : "Create failed",
+        key: create.key,
+        trackIds: idsForCreate(plan, create.key),
+        message: error instanceof Error ? error.message : text.errors.createFailed,
       });
     }
   }
   const adds = new Map<string, Set<string>>();
+  const claims = new Map<string, Set<string>>();
+  const skip = (playlistId: string, trackId: string) => {
+    const existing = result.alreadyPresent.find((entry) => entry.playlistId === playlistId);
+    if (existing) existing.trackIds.push(trackId);
+    else result.alreadyPresent.push({ playlistId, trackIds: [trackId] });
+  };
+  /** Adds the track unless the playlist is about to get a track with the same metadata. */
+  const add = (playlistId: string, item: LibraryItem) => {
+    const claimed = claims.get(playlistId) ?? new Set<string>();
+    claims.set(playlistId, claimed);
+    if (claimed.has(identity(item))) {
+      skip(playlistId, item.id);
+      return;
+    }
+    claimed.add(identity(item));
+    const set = adds.get(playlistId) ?? new Set<string>();
+    set.add(item.id);
+    adds.set(playlistId, set);
+  };
   for (const row of plan.rows) {
     if (!row.item.id || row.state === "skipped") continue;
     for (const destination of row.destinations) {
       if (destination.kind === "existing") {
         if (destination.playlistId === plan.sourcePlaylistId) continue;
-        if (destination.alreadyPresent) {
-          const existing = result.alreadyPresent.find((entry) => entry.playlistId === destination.playlistId);
-          if (existing) existing.trackIds.push(row.item.id);
-          else result.alreadyPresent.push({ playlistId: destination.playlistId, trackIds: [row.item.id] });
-          continue;
-        }
-        const set = adds.get(destination.playlistId) ?? new Set<string>();
-        set.add(row.item.id);
-        adds.set(destination.playlistId, set);
+        if (destination.alreadyPresent) skip(destination.playlistId, row.item.id);
+        else add(destination.playlistId, row.item);
       } else {
-        const playlistId = createdByTag.get(destination.tag);
+        const playlistId = createdByKey.get(destination.key);
         if (!playlistId || playlistId === plan.sourcePlaylistId) continue;
-        const set = adds.get(playlistId) ?? new Set<string>();
-        set.add(row.item.id);
-        adds.set(playlistId, set);
+        add(playlistId, row.item);
       }
     }
   }
-  for (const [playlistId, ids] of adds) {
-    if (playlistId === plan.sourcePlaylistId) continue;
-    const trackIds = [...ids];
+  const additions = [...adds].filter(([playlistId]) => playlistId !== plan.sourcePlaylistId);
+  const itemById = new Map(plan.rows.map((row) => [row.item.id, row.item]));
+  for (const [index, [playlistId, ids]] of additions.entries()) {
+    throwIfAborted(signal);
+    onProgress(text.progress.addingTracks(index + 1, additions.length));
+    let present: Set<string>;
+    try {
+      present = presenceMarks(await provider.getItems(playlistId));
+    } catch (error) {
+      if (error instanceof LibraryQuotaError) throw error;
+      result.failed.push({
+        playlistId,
+        trackIds: [...ids],
+        message: error instanceof Error ? error.message : text.errors.addFailed,
+      });
+      continue;
+    }
+    // A track that is already in the playlist, by id or by the same release, is not added again.
+    const trackIds = [...ids].filter((id) => {
+      const item = itemById.get(id);
+      const there = item ? isPresent(present, item) : present.has(id);
+      if (!there) return true;
+      skip(playlistId, id);
+      return false;
+    });
+    if (trackIds.length === 0) continue;
     try {
       await provider.addTracks(playlistId, trackIds);
       result.added.push({ playlistId, trackIds });
     } catch (error) {
-      result.failed.push({ playlistId, trackIds, message: error instanceof Error ? error.message : "Add failed" });
+      if (error instanceof LibraryQuotaError) throw error;
+      result.failed.push({
+        playlistId,
+        trackIds,
+        message: error instanceof Error ? error.message : text.errors.addFailed,
+      });
     }
   }
   return result;
 }
 
-async function refreshed(provider: LibraryProvider, plan: Plan): Promise<Plan> {
-  const playlists = await provider.listPlaylists();
-  const trackIdsByPlaylist = new Map<string, Set<string>>();
-  for (const playlist of playlists) {
-    if (!playlist.canAddTracks || playlist.id === plan.sourcePlaylistId) continue;
-    const items = await provider.getItems(playlist.id);
-    trackIdsByPlaylist.set(
-      playlist.id,
-      new Set(items.filter((item) => item.kind === "track" && item.id).map((item) => item.id)),
-    );
-  }
-  return buildPlan({
-    sourcePlaylistId: plan.sourcePlaylistId,
-    entries: decisionsFromPlan(plan),
-    playlists,
-    trackIdsByPlaylist,
-    createNames: new Map(plan.creates.map((create) => [create.tag, create.name])),
-  });
-}
-
+/** Writes the plan. A library error is left for the caller to show. */
 export async function confirmAndApply(input: {
   provider: LibraryProvider;
   plan: Plan;
-}): Promise<{ status: "stale"; plan: Plan } | { status: "applied"; result: ApplyResult }> {
-  const fresh = await refreshed(input.provider, input.plan);
-  if (destinationSignature(fresh) !== destinationSignature(input.plan)) return { status: "stale", plan: fresh };
-  return { status: "applied", result: await applyPlan(input.provider, fresh) };
+  onProgress?: (message: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ status: "applied"; result: ApplyResult }> {
+  const report = input.onProgress ?? (() => {});
+  throwIfAborted(input.signal);
+  return { status: "applied", result: await applyPlan(input.provider, input.plan, report, input.signal) };
 }
 
 export async function retryFailed(input: {
   provider: LibraryProvider;
   plan: Plan;
   failed: ApplyResult["failed"];
+  onProgress?: (message: string) => void;
+  signal?: AbortSignal;
 }): Promise<ApplyResult> {
-  const failedTags = new Set(input.failed.filter((failure) => failure.tag && !failure.playlistId).map((failure) => failure.tag!));
+  const report = input.onProgress ?? (() => {});
+  const failedKeys = new Set(input.failed.filter((failure) => failure.key && !failure.playlistId).map((failure) => failure.key!));
   const narrowed: Plan = {
     ...input.plan,
-    creates: input.plan.creates.filter((create) => failedTags.has(create.tag)),
+    creates: input.plan.creates.filter((create) => failedKeys.has(create.key)),
     rows: input.plan.rows.map((row) => ({
       ...row,
-      destinations: row.destinations.filter((destination) => destination.kind === "create" && failedTags.has(destination.tag)),
+      destinations: row.destinations.filter((destination) => destination.kind === "create" && failedKeys.has(destination.key)),
     })),
   };
-  const created = await applyPlan(input.provider, narrowed);
-  for (const failure of input.failed) {
+  const created = await applyPlan(input.provider, narrowed, report, input.signal);
+  const retries = input.failed.filter((failure) => failure.playlistId);
+  const rowItems = new Map(input.plan.rows.map((row) => [row.item.id, row.item]));
+  for (const [index, failure] of retries.entries()) {
     if (!failure.playlistId) continue;
-    const present = new Set((await input.provider.getItems(failure.playlistId)).map((item) => item.id));
-    const trackIds = failure.trackIds.filter((id) => !present.has(id));
+    throwIfAborted(input.signal);
+    report(text.progress.retryingFailedAdds(index + 1, retries.length));
+    const present = presenceMarks(await input.provider.getItems(failure.playlistId));
+    const trackIds = failure.trackIds.filter((id) => {
+      const item = rowItems.get(id);
+      return item ? !isPresent(present, item) : !present.has(id);
+    });
     if (trackIds.length === 0 || failure.playlistId === input.plan.sourcePlaylistId) continue;
     try {
       await input.provider.addTracks(failure.playlistId, trackIds);
       created.added.push({ playlistId: failure.playlistId, trackIds });
     } catch (error) {
+      if (error instanceof LibraryQuotaError) throw error;
       created.failed.push({
         playlistId: failure.playlistId,
         trackIds,
-        message: error instanceof Error ? error.message : "Add failed",
+        message: error instanceof Error ? error.message : text.errors.addFailed,
       });
     }
   }

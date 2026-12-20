@@ -1,5 +1,7 @@
-import type { LibraryItem, PlaylistSummary } from "../library/types";
-import { parseDescriptionTags, playlistNameFromTag, type Tag } from "../tags/normalize";
+import type { LibraryItem, PlaylistSummary, PlaylistTagging } from "../library/types";
+import { playlistNameFromTag, type Tag } from "../tags/normalize";
+import { artistIdsOf, type ChoiceScope } from "../tags/resolve";
+import { identity, isPresent } from "./presence";
 
 export type ItemDecision =
   | { status: "skipped"; reason: "episode" | "local" }
@@ -15,7 +17,9 @@ export interface ExistingDestination {
 
 export interface CreateDestination {
   kind: "create";
-  tag: Tag;
+  /** Identifies the planned playlist: its tags, sorted and joined by a space. */
+  key: string;
+  tags: Tag[];
   name: string;
 }
 
@@ -28,40 +32,79 @@ export interface PlanRow {
   skipReason?: "episode" | "local";
   tags: Tag[];
   suggestions: Tag[];
+  /**
+   * Tags checked on an ask after the main artist was saved. The row stays in ask and these tags
+   * are not saved until the user saves this row.
+   */
+  preselected?: Tag[];
   destinations: RowDestination[];
 }
 
 export interface PlannedCreate {
-  tag: Tag;
+  /** Tags sorted and joined by a space. Stable while the set of tags is the same. */
+  key: string;
+  tags: Tag[];
   name: string;
-  description: Tag;
-  isPublic: false;
+}
+
+export function createKey(tags: Tag[]): string {
+  return [...tags].sort().join(" ");
 }
 
 export interface Plan {
   sourcePlaylistId: string;
   rows: PlanRow[];
   creates: PlannedCreate[];
+  /** How many artists the genre source could not answer for, when the scan could not look all of them up. */
+  lookupFailed?: number;
 }
+
+function withoutExcluded(tags: readonly Tag[], excluded: ReadonlySet<Tag>): Tag[] {
+  return tags.filter((tag) => !excluded.has(tag));
+}
+
+/** Playlists that can ever receive tracks: writable, not the source, with at least one tag, and none of them excluded. */
+export function destinationCandidates(
+  playlists: PlaylistSummary[],
+  sourcePlaylistId: string,
+  tagsOf: TagsOf,
+  excluded: readonly Tag[] = [],
+): PlaylistSummary[] {
+  const banned = new Set(excluded);
+  return playlists.filter((playlist) => {
+    const tags = tagsOf(playlist);
+    return playlist.canAddTracks && playlist.id !== sourcePlaylistId && tags.length > 0 && !tags.some((tag) => banned.has(tag));
+  });
+}
+
+/** Reads the tags of a playlist. Supplied by the library, see `PlaylistTagging`. */
+export type TagsOf = PlaylistTagging["tagsOf"];
 
 export function buildPlan(input: {
   sourcePlaylistId: string;
   entries: Array<{ item: LibraryItem; decision: ItemDecision }>;
   playlists: PlaylistSummary[];
+  /** What each playlist holds, as marks made by `presenceMarks`. */
   trackIdsByPlaylist: ReadonlyMap<string, ReadonlySet<string>>;
+  tagsOf: TagsOf;
   createNames?: ReadonlyMap<string, string>;
+  excluded?: readonly Tag[];
 }): Plan {
+  const banned = new Set(input.excluded ?? []);
   const byTag = new Map<string, PlaylistSummary[]>();
   for (const playlist of input.playlists) {
     if (!playlist.canAddTracks || playlist.id === input.sourcePlaylistId) continue;
-    for (const tag of parseDescriptionTags(playlist.description)) {
+    const playlistTags = input.tagsOf(playlist);
+    if (playlistTags.some((tag) => banned.has(tag))) continue;
+    for (const tag of playlistTags) {
       const list = byTag.get(tag) ?? [];
       list.push(playlist);
       byTag.set(tag, list);
     }
   }
+  const claims = new Map<string, Set<string>>();
   const creates: PlannedCreate[] = [];
-  const seenCreates = new Set<string>();
+  const createByTag = new Map<Tag, PlannedCreate>();
   const rows = input.entries.map((entry, index) => {
     const key = entry.item.id || `${entry.item.kind}:${index}`;
     if (entry.decision.status === "skipped") {
@@ -75,31 +118,47 @@ export function buildPlan(input: {
         destinations: [],
       };
     }
-    const tags = entry.decision.status === "ready" ? entry.decision.tags : [];
-    const suggestions = entry.decision.status === "ask" ? entry.decision.suggestions : [];
+    const tags = entry.decision.status === "ready" ? withoutExcluded(entry.decision.tags, banned) : [];
+    const suggestions = entry.decision.status === "ask" ? withoutExcluded(entry.decision.suggestions, banned) : [];
     const destinations: RowDestination[] = [];
     const seenPlaylists = new Set<string>();
+    const seenCreates = new Set<string>();
+    const addCreate = (create: PlannedCreate) => {
+      if (seenCreates.has(create.key)) return;
+      seenCreates.add(create.key);
+      destinations.push({ kind: "create", key: create.key, tags: create.tags, name: create.name });
+    };
+    const fresh: Tag[] = [];
     for (const tag of tags) {
       const matches = byTag.get(tag) ?? [];
-      if (matches.length === 0) {
-        const name = input.createNames?.get(tag) || playlistNameFromTag(tag);
-        if (!seenCreates.has(tag)) {
-          seenCreates.add(tag);
-          creates.push({ tag, name, description: tag, isPublic: false });
-        }
-        destinations.push({ kind: "create", tag, name });
-      } else {
+      if (matches.length > 0) {
         for (const playlist of matches) {
           if (seenPlaylists.has(playlist.id)) continue;
           seenPlaylists.add(playlist.id);
-          destinations.push({
-            kind: "existing",
-            playlistId: playlist.id,
-            name: playlist.name,
-            alreadyPresent: input.trackIdsByPlaylist.get(playlist.id)?.has(entry.item.id) ?? false,
-          });
+          // A track is there already when the playlist holds it, or holds one with the same
+          // metadata, or an earlier row of this plan is about to put one there.
+          const claimed = claims.get(playlist.id) ?? new Set<string>();
+          claims.set(playlist.id, claimed);
+          const alreadyPresent = isPresent(input.trackIdsByPlaylist.get(playlist.id), entry.item) || claimed.has(identity(entry.item));
+          if (!alreadyPresent) claimed.add(identity(entry.item));
+          destinations.push({ kind: "existing", playlistId: playlist.id, name: playlist.name, alreadyPresent });
         }
+        continue;
       }
+      const planned = createByTag.get(tag);
+      if (planned) addCreate(planned);
+      else fresh.push(tag);
+    }
+    if (fresh.length > 0) {
+      const createKeyValue = createKey(fresh);
+      const create: PlannedCreate = {
+        key: createKeyValue,
+        tags: fresh,
+        name: input.createNames?.get(createKeyValue) || fresh.map(playlistNameFromTag).join(", "),
+      };
+      creates.push(create);
+      for (const tag of fresh) createByTag.set(tag, create);
+      addCreate(create);
     }
     return {
       key,
@@ -113,6 +172,25 @@ export function buildPlan(input: {
   return { sourcePlaylistId: input.sourcePlaylistId, rows, creates };
 }
 
+/** Tracks by the same main artist share this key. A track without artist ids has none. */
+export function artistGroupKey(item: LibraryItem): string | null {
+  const ids = artistIdsOf(item.artists);
+  return ids.length > 0 ? ids.join("\0") : null;
+}
+
+/**
+ * The rows one saved choice covers. For `track` that is the row itself. For `artist` it is every
+ * music row of the plan by the same main artist, so an album is tagged by one choice. A row that has
+ * no artist ids is covered alone.
+ */
+export function rowsCovered(plan: Plan, row: PlanRow, scope: ChoiceScope): PlanRow[] {
+  const key = artistGroupKey(row.item);
+  if (scope === "track" || key === null) return [row];
+  return plan.rows.filter(
+    (candidate) => candidate.state !== "skipped" && candidate.item.kind === "track" && artistGroupKey(candidate.item) === key,
+  );
+}
+
 export function destinationSignature(plan: Plan): string {
   const playlists = new Set<string>();
   for (const row of plan.rows) {
@@ -121,7 +199,7 @@ export function destinationSignature(plan: Plan): string {
     }
   }
   return JSON.stringify({
-    creates: plan.creates.map((create) => create.tag).sort(),
+    creates: plan.creates.map((create) => create.key).sort(),
     playlists: [...playlists].sort(),
   });
 }

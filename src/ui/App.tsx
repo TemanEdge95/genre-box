@@ -1,330 +1,851 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import AssignmentReturnRounded from "@mui/icons-material/AssignmentReturnRounded";
+import CheckRounded from "@mui/icons-material/CheckRounded";
+import BlockRounded from "@mui/icons-material/BlockRounded";
+import CompareArrowsRounded from "@mui/icons-material/CompareArrowsRounded";
+import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
+import InfoOutlineRounded from "@mui/icons-material/InfoOutlineRounded";
+import SearchRounded from "@mui/icons-material/SearchRounded";
+import SortRounded from "@mui/icons-material/SortRounded";
+import StorageRounded from "@mui/icons-material/StorageRounded";
+import Alert from "@mui/material/Alert";
+import Button from "@mui/material/Button";
+import Card from "@mui/material/Card";
+import CardContent from "@mui/material/CardContent";
+import CssBaseline from "@mui/material/CssBaseline";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import Paper from "@mui/material/Paper";
+import { ThemeProvider } from "@mui/material/styles";
+import Typography from "@mui/material/Typography";
+import { theme } from "./theme";
+import { isAbortError } from "../app/abort";
 import type { AppController } from "../app/controller";
-import type { LibraryAccount, PlaylistSummary } from "../library/types";
+import { watchAppUpdate } from "../app/update";
+import { readExcludedTags } from "../compare/excluded";
+import type { CompareReview } from "../compare/find";
+import type { CompareResult } from "../compare/apply";
+import { LibraryQuotaError, type LibraryAccount, type PlaylistSummary } from "../library/types";
 import type { ApplyResult } from "../plan/apply";
-import { confirmCount, nothingToWrite, type Plan, type PlanRow } from "../plan/build";
-import { normalizeTag, type Tag } from "../tags/normalize";
+import { confirmCount, type Plan } from "../plan/build";
+import { TUTORIAL_KEY } from "../preferences/keys";
+import { applyLocale, readLocale, saveLocale, text, type Locale } from "../text";
+import { AppBar } from "./components/AppBar";
+import { ChoiceBar } from "./components/ChoiceBar";
+import { BrandIcon } from "./components/Credit";
+import { CompareResultView } from "./components/CompareResult";
+import { CompareView, type CompareFilter } from "./components/CompareView";
+import { DataView } from "./components/DataView";
+import { ExcludedTags } from "./components/ExcludedTags";
+import { HowItWorks } from "./components/HowItWorks";
+import { PlanView, type Filter } from "./components/PlanView";
+import { PlaylistPicker } from "./components/PlaylistPicker";
+import { ProgressBar } from "./components/ProgressBar";
+import { ReloadGenresIcon, ReloadPlaylistsIcon } from "./components/ReloadIcons";
+import { ResultView } from "./components/ResultView";
+import { Settings } from "./components/Settings";
+import { WaitFigure } from "./components/WaitFigure";
 
-type Screen = "connect" | "playlists" | "settings" | "scan" | "plan" | "result";
-type Filter = "ready" | "ask" | "skipped" | "creates";
+/** `checking` is the first screen: it stays while the saved sign-in is tried, so Connect does not flash. */
+type Screen = "checking" | "connect" | "playlists" | "settings" | "scan" | "plan" | "result" | "compare" | "compare-review" | "compare-result";
+type Tool = "sort" | "compare" | "excluded" | "data";
+const TOOLS: Tool[] = ["sort", "compare", "excluded", "data"];
+type Place = { screen: Screen; help: boolean };
 
-const TUTORIAL_KEY = "genre-box.how-it-works-seen";
+function placeOf(screen: Screen, help: boolean): Place {
+  return { screen, help: help && screen === "playlists" };
+}
+
+function samePlace(left: Place | undefined, right: Place) {
+  return Boolean(left && left.screen === right.screen && left.help === right.help);
+}
+
+function historyPlace(state: unknown): { place: Place; depth: number } | null {
+  if (!state || typeof state !== "object") return null;
+  const record = state as { genreBox?: Place; depth?: number };
+  if (!record.genreBox || typeof record.genreBox.screen !== "string") return null;
+  return { place: record.genreBox, depth: record.depth ?? 0 };
+}
+
+function formatReturnTime(at: number): string {
+  return new Date(at).toLocaleString(readLocale() === "ru" ? "ru-RU" : "en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function quotaNotice(controller: AppController): string | null {
+  const retry = controller.quotaRetryAt();
+  if (!retry) return null;
+  const when = formatReturnTime(retry.at);
+  return retry.exact ? text.status.quotaReturnsAt(when) : text.status.quotaReturnsAfter(when);
+}
+
+function failureText(controller: AppController, reason: unknown, fallback: string): string {
+  if (reason instanceof LibraryQuotaError) return quotaNotice(controller) ?? reason.message;
+  return reason instanceof Error ? reason.message : fallback;
+}
 
 export function App(props: { controller: AppController | null; storageAvailable: boolean }) {
-  if (!props.storageAvailable || !props.controller) {
-    return <p>This browser cannot remember tags, so scanning is unavailable.</p>;
-  }
-  return <Shell controller={props.controller} />;
+  applyLocale(readLocale());
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      {!props.storageAvailable || !props.controller ? (
+        <Alert severity="error">{text.storageUnavailable}</Alert>
+      ) : (
+        <Shell controller={props.controller} />
+      )}
+    </ThemeProvider>
+  );
 }
 
 function Shell({ controller }: { controller: AppController }) {
-  const [screen, setScreen] = useState<Screen>("connect");
+  const [locale, setLocale] = useState<Locale>(() => {
+    const next = readLocale();
+    applyLocale(next);
+    return next;
+  });
+  const [screen, setScreen] = useState<Screen>("checking");
   const [account, setAccount] = useState<LibraryAccount | null>(null);
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
   const [sourceId, setSourceId] = useState("");
   const [plan, setPlan] = useState<Plan | null>(null);
   const [result, setResult] = useState<ApplyResult | null>(null);
+  const [tool, setTool] = useState<Tool>("sort");
+  const [toolDir, setToolDir] = useState<"forward" | "back">("forward");
+  const [compareReview, setCompareReview] = useState<CompareReview | null>(null);
+  const [compareResult, setCompareResult] = useState<CompareResult | null>(null);
+  const [compareFilter, setCompareFilter] = useState<CompareFilter>("ask");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [showHelp, setShowHelp] = useState(false);
+  const [helpKind, setHelpKind] = useState<"sort" | "compare">("sort");
   const [filter, setFilter] = useState<Filter>("ask");
+  const [discardAsk, setDiscardAsk] = useState<"plan" | "compare" | null>(null);
+  const [progress, setProgress] = useState("");
+  const [playlistWait, setPlaylistWait] = useState<"reload-playlists" | "reload-genres" | null>(null);
+  const [stopped, setStopped] = useState(() => controller.isStopped());
+  const [updating, setUpdating] = useState(false);
+  const run = useRef(0);
+  const stackRef = useRef<Place[]>([]);
+  const skipHistory = useRef(false);
+  const resettingHistory = useRef(false);
+  const screenRef = useRef(screen);
+  const helpRef = useRef(showHelp);
+  const mounted = useRef(true);
+  screenRef.current = screen;
+  helpRef.current = showHelp;
 
   useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  function stopWork() {
+    run.current += 1;
+    controller.stop();
+    setStopped(true);
+    setProgress("");
+    setPlaylistWait(null);
+    setError(text.status.stopped);
+    setScreen((current) => (
+      current === "plan" || current === "result" || current === "settings" || current === "compare-review" || current === "compare-result"
+        ? current
+        : "playlists"
+    ));
+  }
+
+  async function loadPlaylists() {
+    setStopped(false);
+    setError("");
+    controller.resume();
+    setProgress(text.status.loadingPlaylists);
+    setPlaylistWait("reload-playlists");
+    const id = ++run.current;
+    try {
+      const next = await controller.getAccount();
+      if (run.current !== id) return;
+      if (next) {
+        controller.rememberAccount(next);
+        setAccount(next);
+      }
+      setProgress(text.status.checkingQuota);
+      await controller.checkQuota();
+      setProgress(text.status.loadingPlaylists);
+      setPlaylists(await controller.listPlaylists(setProgress, true));
+      if (run.current !== id) return;
+      setScreen("playlists");
+    } catch (reason) {
+      if (run.current !== id || isAbortError(reason)) return;
+      if (reason instanceof LibraryQuotaError) setPlaylists(await controller.listPlaylists(setProgress));
+      setError(failureText(controller, reason, text.errors.playlistsNotLoaded));
+      setScreen("playlists");
+    } finally {
+      if (run.current === id) {
+        setProgress("");
+        setPlaylistWait(null);
+      }
+    }
+  }
+
+  useEffect(() => {
+    watchAppUpdate({ onUpdating: () => setUpdating(true) });
+  }, []);
+
+  useEffect(() => {
+    if (controller.isStopped()) {
+      const saved = controller.savedAccount();
+      if (saved) setAccount(saved);
+      setError(text.status.stopped);
+      setScreen(saved ? "playlists" : controller.setup.isConfigured() ? "connect" : "settings");
+      return;
+    }
+    const id = ++run.current;
     void controller.getAccount().then(async (next) => {
+      if (run.current !== id) return;
       setAccount(next);
+      if (next) controller.rememberAccount(next);
       if (!next) {
-        setScreen(controller.getClientId() ? "connect" : "settings");
+        setScreen(controller.setup.isConfigured() ? "connect" : "settings");
         return;
       }
-      setPlaylists(await controller.listPlaylists());
-      const draft = await controller.loadDraft();
-      if (draft) setPlan(draft);
-      const stored = controller.lastResult();
-      if (stored) setResult(stored);
-      setScreen("playlists");
-      if (!localStorage.getItem(TUTORIAL_KEY)) setShowHelp(true);
+      setProgress(text.status.checkingQuota);
+      try {
+        await controller.checkQuota();
+        if (run.current !== id) return;
+        setProgress(text.status.loadingPlaylists);
+        setPlaylists(await controller.listPlaylists(setProgress));
+        if (run.current !== id) return;
+        const draft = await controller.loadDraft();
+        if (draft) setPlan(draft);
+        const stored = controller.lastResult();
+        if (stored) setResult(stored);
+        const compared = await controller.loadCompare();
+        if (compared) setCompareReview(compared);
+        const comparedResult = controller.lastCompareResult();
+        if (comparedResult) setCompareResult(comparedResult);
+        setScreen("playlists");
+        if (!localStorage.getItem(TUTORIAL_KEY)) setShowHelp(true);
+      } catch (reason) {
+        if (run.current !== id || isAbortError(reason)) return;
+        if (reason instanceof LibraryQuotaError) setPlaylists(await controller.listPlaylists(setProgress));
+        setError(failureText(controller, reason, text.errors.playlistsNotLoaded));
+        setScreen("playlists");
+      } finally {
+        if (run.current === id) setProgress("");
+      }
+    }).catch((reason: unknown) => {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(reason instanceof Error ? reason.message : text.errors.signInNotFinished);
+      const saved = controller.savedAccount();
+      if (!saved) {
+        setScreen("connect");
+        return;
+      }
+      setAccount(saved);
+      void controller.listPlaylists().then((cached) => {
+        if (run.current !== id) return;
+        setPlaylists(cached);
+        setScreen("playlists");
+      });
     });
   }, [controller]);
 
-  async function refreshPlaylists() {
-    setPlaylists(await controller.listPlaylists());
+  useEffect(() => {
+    function onPop(event: PopStateEvent) {
+      if (resettingHistory.current) return;
+      const next = historyPlace(event.state);
+      if (!next) return;
+      const leaving = screenRef.current;
+      const alreadyThere = leaving === next.place.screen && helpRef.current === next.place.help;
+      if (!alreadyThere) skipHistory.current = true;
+      stackRef.current = stackRef.current.slice(0, next.depth + 1);
+      stackRef.current[next.depth] = next.place;
+      if ((leaving === "scan" || leaving === "compare") && next.place.screen === "playlists") stopWork();
+      if (leaving === "result" && next.place.screen === "playlists") void refreshPlaylists();
+      if (leaving === "compare-result" && next.place.screen === "playlists") {
+        setTool("compare");
+        void refreshPlaylists();
+      }
+      if (leaving === "playlists" && helpRef.current && !next.place.help) localStorage.setItem(TUTORIAL_KEY, "1");
+      if (alreadyThere) return;
+      setScreen(next.place.screen);
+      setShowHelp(next.place.help);
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [controller]);
+
+  useEffect(() => {
+    if (screen === "checking") return;
+    if (skipHistory.current) {
+      skipHistory.current = false;
+      return;
+    }
+    const next = placeOf(screen, showHelp);
+    const stack = stackRef.current;
+    const top = stack[stack.length - 1];
+    if (!top) {
+      const root = placeOf(next.screen, false);
+      stack.push(root);
+      history.replaceState({ genreBox: root, depth: 0 }, "");
+      if (!samePlace(root, next)) {
+        stack.push(next);
+        history.pushState({ genreBox: next, depth: 1 }, "");
+      }
+      return;
+    }
+    if (samePlace(top, next)) return;
+    const under = stack[stack.length - 2];
+    if (samePlace(under, next)) {
+      if (mounted.current) history.back();
+      return;
+    }
+    const replace = top.screen === "scan" || top.screen === "compare"
+      || (top.screen === "plan" && next.screen === "result")
+      || (top.screen === "compare-review" && next.screen === "compare-result")
+      || (top.screen === "settings" && next.screen === "connect");
+    if (replace) {
+      stack[stack.length - 1] = next;
+      history.replaceState({ genreBox: next, depth: stack.length - 1 }, "");
+      return;
+    }
+    stack.push(next);
+    history.pushState({ genreBox: next, depth: stack.length - 1 }, "");
+  }, [screen, showHelp]);
+
+  async function reloadSavedGenres() {
+    setStopped(false);
+    setError("");
+    setNotice("");
+    controller.resume();
+    setProgress(text.status.loadingPlaylists);
+    setPlaylistWait("reload-genres");
+    const id = ++run.current;
+    try {
+      const result = await controller.reloadGenres(playlists, setProgress);
+      if (run.current !== id) return;
+      if (result.lookupFailed > 0) setError(text.status.genresLookupFailed(result.lookupFailed));
+      else setNotice(text.status.genresSaved(result.artists));
+    } catch (reason) {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.scanStopped));
+    } finally {
+      if (run.current === id) {
+        setProgress("");
+        setPlaylistWait(null);
+      }
+    }
   }
 
+  async function refreshPlaylists() {
+    setProgress(text.status.checkingQuota);
+    setPlaylistWait("reload-playlists");
+    try {
+      await controller.checkQuota();
+      setProgress(text.status.loadingPlaylists);
+      setPlaylists(await controller.listPlaylists(setProgress, true));
+      setError("");
+    } catch (reason) {
+      if (isAbortError(reason)) return;
+      if (reason instanceof LibraryQuotaError) setPlaylists(await controller.listPlaylists(setProgress));
+      setError(failureText(controller, reason, text.errors.playlistsNotLoaded));
+    } finally {
+      setProgress("");
+      setPlaylistWait(null);
+    }
+  }
+
+  function startScan() {
+    setScreen("scan");
+    setError("");
+    setProgress(text.status.readingSource);
+    const id = ++run.current;
+    void controller.scan(sourceId, setProgress).then((next) => {
+      if (run.current !== id) return;
+      setPlan(next);
+      setScreen("plan");
+    }).catch((reason: unknown) => {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.scanStopped));
+      setScreen("playlists");
+    }).finally(() => {
+      if (run.current === id) setProgress("");
+    });
+  }
+
+  function startCompare() {
+    setScreen("compare");
+    setError("");
+    setProgress(text.status.checkingPlaylists);
+    const id = ++run.current;
+    void controller.compare(readExcludedTags(localStorage), setProgress).then((review) => {
+      if (run.current !== id) return;
+      setCompareReview(review);
+      setCompareFilter("ask");
+      setScreen("compare-review");
+    }).catch((reason: unknown) => {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.scanStopped));
+      setScreen("playlists");
+    }).finally(() => {
+      if (run.current === id) setProgress("");
+    });
+  }
+
+  async function confirmCompare() {
+    setError("");
+    setProgress(text.status.checkingPlaylists);
+    const id = ++run.current;
+    try {
+      const result = await controller.confirmCompare(setProgress);
+      if (run.current !== id) return;
+      setCompareResult(result);
+      setScreen("compare-result");
+    } catch (reason) {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.updateStopped));
+    } finally {
+      if (run.current === id) setProgress("");
+    }
+  }
+
+  async function retryCompare() {
+    setProgress(text.status.retryingFailedAdds);
+    const id = ++run.current;
+    try {
+      const next = await controller.retryCompare(setProgress);
+      if (run.current === id) setCompareResult(next);
+    } catch (reason) {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.retryStopped));
+    } finally {
+      if (run.current === id) setProgress("");
+    }
+  }
+
+  async function confirmPlan() {
+    setError("");
+    setProgress(text.status.savingPlan);
+    const id = ++run.current;
+    try {
+      const result = await controller.confirm(setProgress);
+      if (run.current !== id) return;
+      setResult(result);
+      setScreen("result");
+    } catch (reason) {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.updateStopped));
+    } finally {
+      if (run.current === id) setProgress("");
+    }
+  }
+
+  async function retryFailed() {
+    setProgress(text.status.retryingFailedAdds);
+    const id = ++run.current;
+    try {
+      const next = await controller.retry(setProgress);
+      if (run.current === id) setResult(next);
+    } catch (reason) {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.retryStopped));
+    } finally {
+      if (run.current === id) setProgress("");
+    }
+  }
+
+  const quotaReached = controller.quotaRetryAt() !== null;
   return (
-    <main>
-      <header>
-        <h1>Genre Box</h1>
-        {account ? <p>{account.providerLabel}: {account.userLabel}</p> : null}
-      </header>
-      {error ? <p role="alert">{error}</p> : null}
-      {showHelp ? <HowItWorks onClose={() => { localStorage.setItem(TUTORIAL_KEY, "1"); setShowHelp(false); }} /> : null}
-      {screen === "connect" ? (
-        <button type="button" onClick={() => void controller.connect()}>Connect {controller.libraryLabel}</button>
+    <>
+      {updating ? (
+        <div className="app-update" role="status">
+          <WaitFigure kind="update" />
+          <Typography variant="body1">{text.status.updating}</Typography>
+        </div>
       ) : null}
-      {screen === "settings" ? (
-        <Settings
-          controller={controller}
-          onDone={() => setScreen(account ? "playlists" : controller.getClientId() ? "connect" : "settings")}
-        />
-      ) : null}
-      {screen === "playlists" ? (
-        <section>
-          <p>
-            <button type="button" onClick={() => setScreen("settings")}>Settings</button>
-            <button type="button" onClick={() => setShowHelp(true)}>How it works</button>
-            <button type="button" onClick={() => void controller.disconnect().then(() => { setAccount(null); setScreen("connect"); })}>Disconnect</button>
-          </p>
-          <label>
-            Source playlist
-            <select value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
-              <option value="">Choose a playlist</option>
-              {playlists.map((playlist) => (
-                <option key={playlist.id} value={playlist.id}>{playlist.name}</option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={!sourceId}
-            onClick={() => {
-              setScreen("scan");
+      <AppBar
+        brand={controller.brand}
+        accountLine={account ? text.account.line(account.providerLabel, account.userLabel) : null}
+        showNav={Boolean(account) && screen !== "connect" && screen !== "checking"}
+        settingsOpen={screen === "settings"}
+        showSettings={screen === "playlists"}
+        onSettings={() => setScreen("settings")}
+        onMainPage={() => setScreen(account ? "playlists" : controller.setup.isConfigured() ? "connect" : "settings")}
+      >
+        {progress && screen !== "checking" ? <ProgressBar message={progress} onStop={stopWork} /> : null}
+      </AppBar>
+      <main className={screen === "connect" || screen === "playlists" || screen === "plan" || screen === "compare-review" || screen === "result" || screen === "compare-result" ? "content has-bottom-nav" : "content"}>
+        {error ? <Alert className="motion-enter" severity={error === text.status.stopped ? "info" : "error"} role="alert">{error}</Alert> : null}
+        {notice ? <Alert className="motion-enter" severity="success" role="status">{notice}</Alert> : null}
+        {showHelp ? (
+          <div className="motion-enter">
+            <HowItWorks
+              steps={helpKind === "compare" ? text.compareHowItWorks.steps : text.howItWorks.steps(controller.tagPlace)}
+              onClose={() => { localStorage.setItem(TUTORIAL_KEY, "1"); setShowHelp(false); }}
+            />
+          </div>
+        ) : null}
+        <div key={screen} className="screen-stack motion-screen">
+        {screen === "connect" && !progress ? (
+          <section className="hero">
+            <div className="hero-body">
+              <WaitFigure kind="welcome" />
+              <Typography variant="h4" component="h2">{text.connect.headline}</Typography>
+              <Typography color="text.secondary">{text.connect.body}</Typography>
+            </div>
+          </section>
+        ) : null}
+        {screen === "settings" ? (
+          <Settings
+            controller={controller}
+            account={account}
+            locale={locale}
+            onLocale={(next) => {
+              saveLocale(next);
+              applyLocale(next);
+              setLocale(next);
+            }}
+            onImported={async () => {
+              setPlan(await controller.loadDraft());
+              setResult(controller.lastResult());
+              setCompareReview(await controller.loadCompare());
+              setCompareResult(controller.lastCompareResult());
+              setPlaylists(await controller.listPlaylists());
+            }}
+            onDisconnect={() => void controller.disconnect().then(() => {
+              setAccount(null);
+              setPlaylists([]);
+              setSourceId("");
+              setPlan(null);
+              setResult(null);
+              setCompareReview(null);
+              setCompareResult(null);
               setError("");
-              void controller.scan(sourceId).then((next) => {
-                setPlan(next);
-                setScreen("plan");
-              }).catch((reason: unknown) => {
-                setError(reason instanceof Error ? reason.message : "The scan stopped.");
-                setScreen("playlists");
-              });
+              const root = placeOf("connect", false);
+              const depth = historyPlace(history.state)?.depth ?? 0;
+              stackRef.current = [root];
+              skipHistory.current = true;
+              setScreen("connect");
+              const settle = () => history.replaceState({ genreBox: root, depth: 0 }, "");
+              if (depth > 0) {
+                resettingHistory.current = true;
+                const onRoot = () => {
+                  window.removeEventListener("popstate", onRoot);
+                  resettingHistory.current = false;
+                  settle();
+                };
+                window.addEventListener("popstate", onRoot);
+                history.go(-depth);
+              } else {
+                settle();
+              }
+            })}
+          />
+        ) : null}
+        {screen === "playlists" && !progress ? (
+          <ChoiceBar
+            className="is-tools"
+            label={text.tools.label}
+            value={tool}
+            onChange={(value) => {
+              setToolDir(TOOLS.indexOf(value) > TOOLS.indexOf(tool) ? "forward" : "back");
+              setTool(value);
+            }}
+            options={[
+              { value: "sort", label: text.tools.sort, icon: <SortRounded fontSize="small" /> },
+              { value: "compare", label: text.tools.compare, icon: <CompareArrowsRounded fontSize="small" /> },
+              { value: "excluded", label: text.tools.excluded, icon: <BlockRounded fontSize="small" /> },
+              { value: "data", label: text.tools.data, icon: <StorageRounded fontSize="small" /> },
+            ]}
+          />
+        ) : null}
+        {screen === "playlists" && !progress ? (
+          <div key={tool} className={toolDir === "forward" ? "motion-peer is-forward" : "motion-peer is-back"}>
+        {tool === "sort" ? (
+          <PlaylistPicker
+            frame
+            blocked={quotaReached}
+            brand={controller.brand}
+            playlists={playlists}
+            value={sourceId}
+            onChange={setSourceId}
+            disabled={quotaReached}
+          >
+            <div className="source-heading">
+              <div className="copy-block">
+                <Typography variant="h5" component="h2">{text.playlists.sourceLabel}</Typography>
+                <Typography variant="body2" color="text.secondary">{text.playlists.sourceHint}</Typography>
+              </div>
+              <Button className="help-action" variant="outlined" startIcon={<InfoOutlineRounded />} disabled={quotaReached} onClick={() => { setHelpKind("sort"); setShowHelp(true); }}>{text.actions.howItWorks}</Button>
+            </div>
+          </PlaylistPicker>
+        ) : null}
+        {tool === "compare" ? (
+          <Card className={quotaReached ? "is-blocked" : undefined}>
+            <CardContent>
+            <fieldset className="source-block" disabled={quotaReached}>
+              <div className="source-heading">
+                <div className="copy-block">
+                  <Typography variant="h5" component="h2">{text.compare.title}</Typography>
+                  <Typography variant="body2" color="text.secondary">{text.compare.hint}</Typography>
+                </div>
+                <Button className="help-action" variant="outlined" startIcon={<InfoOutlineRounded />} disabled={quotaReached} onClick={() => { setHelpKind("compare"); setShowHelp(true); }}>{text.actions.howItWorks}</Button>
+              </div>
+            </fieldset>
+            </CardContent>
+          </Card>
+        ) : null}
+        {tool === "excluded" ? <ExcludedTags /> : null}
+        {tool === "data" ? <DataView controller={controller} /> : null}
+          </div>
+        ) : null}
+        {screen === "plan" && plan && !progress ? (
+          <PlanView
+            plan={plan}
+            brand={controller.brand}
+            filter={filter}
+            onFilter={setFilter}
+            onSaveRow={async (rowKey, tags, scope) => setPlan(await controller.saveRow(rowKey, tags, scope))}
+            onRename={async (key, name) => setPlan(await controller.renameCreate(key, name))}
+            busy={Boolean(progress)}
+          />
+        ) : null}
+        {screen === "compare-review" && compareReview && !progress ? (
+          <CompareView
+            review={compareReview}
+            brand={controller.brand}
+            filter={compareFilter}
+            onFilter={setCompareFilter}
+            onChoose={(artistId, choice) => setCompareReview(controller.chooseArtist(artistId, choice))}
+            busy={Boolean(progress)}
+          />
+        ) : null}
+        {screen === "compare-result" && compareResult ? (
+          <CompareResultView
+            result={compareResult}
+            quotaNotice={quotaNotice(controller)}
+            onRetry={retryCompare}
+          />
+        ) : null}
+        {screen === "result" && result ? (
+          <ResultView
+            result={result}
+            quotaNotice={quotaNotice(controller)}
+            onRetry={retryFailed}
+          />
+        ) : null}
+        </div>
+        {screen === "checking" ? <div className="wait-stage"><WaitFigure kind="sign-in" /></div> : null}
+        {screen === "playlists" && progress && playlistWait ? <div className="wait-stage"><WaitFigure kind={playlistWait} /></div> : null}
+        {screen === "scan" ? <div className="wait-stage"><WaitFigure kind="sort-prep" /></div> : null}
+        {screen === "compare" ? <div className="wait-stage"><WaitFigure kind="compare-prep" /></div> : null}
+        {screen === "plan" && plan && progress ? <div className="wait-stage"><WaitFigure kind="sort-save" /></div> : null}
+        {screen === "compare-review" && compareReview && progress ? <div className="wait-stage"><WaitFigure kind="compare-save" /></div> : null}
+        {screen === "connect" && !progress ? (
+          <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.connect.actionsLabel}>
+            <div className="bottom-nav-inner">
+              <Button
+                className="connect-action"
+                variant="contained"
+                size="large"
+                startIcon={<BrandIcon brand={controller.brand} decorative />}
+                onClick={() => {
+                  void controller.connect().catch((reason: unknown) => {
+                    setError(reason instanceof Error ? reason.message : text.errors.signInNotFinished);
+                  });
+                }}
+              >
+                {text.actions.connect(controller.setup.label)}
+              </Button>
+            </div>
+          </Paper>
+        ) : null}
+        {screen === "playlists" ? (
+          <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.playlists.actionsLabel}>
+            <div className="bottom-nav-inner is-row">
+              {!progress ? (
+                <>
+                  <Button
+                    className="nav-compact"
+                    variant="outlined"
+                    size="large"
+                    startIcon={<ReloadPlaylistsIcon />}
+                    aria-label={stopped || playlists.length === 0 ? text.actions.loadPlaylists : text.actions.reloadPlaylists}
+                    disabled={quotaReached}
+                    onClick={() => void loadPlaylists()}
+                  >
+                    <span className="nav-label">{stopped || playlists.length === 0 ? text.actions.loadPlaylists : text.actions.reloadPlaylists}</span>
+                  </Button>
+                  <Button
+                    className="nav-compact"
+                    variant="outlined"
+                    size="large"
+                    startIcon={<ReloadGenresIcon />}
+                    aria-label={text.actions.reloadGenres}
+                    disabled={quotaReached || playlists.length === 0}
+                    onClick={() => void reloadSavedGenres()}
+                  >
+                    <span className="nav-label">{text.actions.reloadGenres}</span>
+                  </Button>
+                </>
+              ) : null}
+              {tool === "sort" && plan ? (
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<AssignmentReturnRounded />} aria-label={text.actions.resumePlan} disabled={quotaReached} onClick={() => setScreen("plan")}>
+                  <span className="nav-label">{text.actions.resumePlan}</span>
+                </Button>
+              ) : null}
+              {tool === "compare" && compareReview ? (
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<AssignmentReturnRounded />} aria-label={text.actions.resumeCompare} disabled={quotaReached} onClick={() => setScreen("compare-review")}>
+                  <span className="nav-label">{text.actions.resumeCompare}</span>
+                </Button>
+              ) : null}
+              {tool === "sort" || tool === "compare" ? (
+                <Button
+                  className="nav-primary"
+                  variant="contained"
+                  size="large"
+                  startIcon={tool === "sort" ? <SearchRounded /> : <CompareArrowsRounded />}
+                  disabled={quotaReached || Boolean(progress) || (tool === "sort" && !sourceId)}
+                  onClick={tool === "sort" ? startScan : startCompare}
+                >
+                  {tool === "sort" ? text.actions.scan : text.actions.compare}
+                </Button>
+              ) : null}
+            </div>
+          </Paper>
+        ) : null}
+        {screen === "plan" && plan && !progress ? (
+          <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.plan.actionsLabel}>
+            <div className="bottom-nav-inner is-row">
+              <Button
+                className="nav-compact"
+                variant="outlined"
+                size="large"
+                startIcon={<DeleteOutlineRounded />}
+                aria-label={text.actions.discardPlan}
+                disabled={Boolean(progress)}
+                onClick={() => setDiscardAsk("plan")}
+              >
+                <span className="nav-label">{text.actions.discardPlan}</span>
+              </Button>
+              <Button
+                className="nav-primary"
+                variant="contained"
+                size="large"
+                startIcon={<CheckRounded />}
+                disabled={Boolean(progress) || plan.rows.some((row) => row.state !== "skipped" && row.tags.length === 0) || confirmCount(plan) === 0}
+                onClick={() => void confirmPlan()}
+              >
+                {text.plan.update(confirmCount(plan))}
+              </Button>
+            </div>
+          </Paper>
+        ) : null}
+        {screen === "compare-review" && compareReview && !progress ? (
+          <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.compare.actionsLabel}>
+            <div className="bottom-nav-inner is-row">
+              <Button
+                className="nav-compact"
+                variant="outlined"
+                size="large"
+                startIcon={<DeleteOutlineRounded />}
+                aria-label={text.actions.discardCompare}
+                disabled={Boolean(progress)}
+                onClick={() => setDiscardAsk("compare")}
+              >
+                <span className="nav-label">{text.actions.discardCompare}</span>
+              </Button>
+              <Button
+                className="nav-primary"
+                variant="contained"
+                size="large"
+                startIcon={<CheckRounded />}
+                disabled={Boolean(progress) || compareReview.groups.every((group) => {
+                  const choice = compareReview.choices[group.artistId];
+                  return !choice || choice === "skip";
+                })}
+                onClick={() => void confirmCompare()}
+              >
+                {text.compare.update(compareReview.groups.filter((group) => {
+                  const choice = compareReview.choices[group.artistId];
+                  return Boolean(choice) && choice !== "skip";
+                }).length)}
+              </Button>
+            </div>
+          </Paper>
+        ) : null}
+        {screen === "result" && result ? (
+          <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.actions.backToPlaylists}>
+            <div className="bottom-nav-inner">
+              <Button
+                variant="contained"
+                size="large"
+                onClick={() => void refreshPlaylists().then(() => setScreen("playlists"))}
+              >
+                {text.actions.backToPlaylists}
+              </Button>
+            </div>
+          </Paper>
+        ) : null}
+        {screen === "compare-result" && compareResult ? (
+          <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.actions.backToPlaylists}>
+            <div className="bottom-nav-inner">
+              <Button
+                variant="contained"
+                size="large"
+                onClick={() => void refreshPlaylists().then(() => {
+                  setScreen("playlists");
+                  setTool("compare");
+                })}
+              >
+                {text.actions.backToPlaylists}
+              </Button>
+            </div>
+          </Paper>
+        ) : null}
+      </main>
+      <Dialog
+        open={discardAsk !== null}
+        onClose={() => setDiscardAsk(null)}
+        aria-labelledby="discard-ask"
+        slotProps={{ paper: { className: "leave-dialog" } }}
+      >
+        <DialogContent>
+          <Typography id="discard-ask">{text.actions.leaveWithoutSaving}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="outlined" onClick={() => setDiscardAsk(null)}>{text.actions.stay}</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              const kind = discardAsk;
+              setDiscardAsk(null);
+              if (kind === "plan") {
+                void controller.discardDraft().then(() => {
+                  setPlan(null);
+                  setScreen("playlists");
+                });
+              } else if (kind === "compare") {
+                void controller.discardCompare().then(() => {
+                  setCompareReview(null);
+                  setCompareResult(null);
+                  setScreen("playlists");
+                });
+              }
             }}
           >
-            Scan
-          </button>
-          {plan ? <button type="button" onClick={() => setScreen("plan")}>Resume plan</button> : null}
-        </section>
-      ) : null}
-      {screen === "scan" ? <p>Reading playlists and looking up genres. Nothing is written yet.</p> : null}
-      {screen === "plan" && plan ? (
-        <PlanView
-          plan={plan}
-          filter={filter}
-          onFilter={setFilter}
-          onDiscard={() => {
-            void controller.discardDraft().then(() => {
-              setPlan(null);
-              setScreen("playlists");
-            });
-          }}
-          onSaveRow={async (rowKey, tags) => setPlan(await controller.saveRow(rowKey, tags))}
-          onRename={async (tag, name) => setPlan(await controller.renameCreate(tag, name))}
-          onConfirm={async () => {
-            const outcome = await controller.confirm();
-            if (outcome.status === "stale") {
-              setPlan(outcome.plan);
-              setError("Playlists changed. Review the updated plan.");
-              return;
-            }
-            setResult(outcome.result);
-            setScreen("result");
-          }}
-        />
-      ) : null}
-      {screen === "result" && result ? (
-        <ResultView
-          result={result}
-          onRetry={async () => setResult(await controller.retry())}
-          onDone={async () => {
-            await refreshPlaylists();
-            setScreen("playlists");
-          }}
-        />
-      ) : null}
-    </main>
-  );
-}
-
-function HowItWorks({ onClose }: { onClose: () => void }) {
-  return (
-    <section>
-      <h2>How it works</h2>
-      <ol>
-        <li>Put hashtags such as #post_punk in a playlist description. Several hashtags are allowed. A playlist is created when a tag has none.</li>
-        <li>Choose a source playlist. It is only read.</li>
-        <li>Review the plan and pick every tag that fits. A track is copied to each playlist that contains any of those tags.</li>
-        <li>Confirm once. This device remembers the choices. Move them to another device from Settings.</li>
-      </ol>
-      <button type="button" onClick={onClose}>Continue</button>
-    </section>
-  );
-}
-
-function Settings({ controller, onDone }: { controller: AppController; onDone: () => void }) {
-  const [clientId, setClientId] = useState(controller.getClientId() ?? "");
-  const [genreKey, setGenreKey] = useState(controller.getGenreKey() ?? "");
-  const [message, setMessage] = useState("");
-  return (
-    <section>
-      <h2>Settings</h2>
-      <label>
-        Library client ID
-        <input value={clientId} onChange={(event) => setClientId(event.target.value)} />
-      </label>
-      <p>Redirect address: {controller.redirectUri}</p>
-      <p>On iPhone, use Share, then Add to Home Screen. Sign-in opens in the browser and returns to the redirect address.</p>
-      <label>
-        {controller.genreLabel} key
-        <input value={genreKey} onChange={(event) => setGenreKey(event.target.value)} />
-      </label>
-      <button
-        type="button"
-        onClick={() => {
-          controller.setClientId(clientId.trim());
-          controller.setGenreKey(genreKey.trim());
-          setMessage("Saved.");
-        }}
-      >
-        Save
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          void controller.exportMemory().then((file) => {
-            const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
-            const link = document.createElement("a");
-            link.href = URL.createObjectURL(blob);
-            link.download = "genre-box-memory.json";
-            link.click();
-          });
-        }}
-      >
-        Export memory
-      </button>
-      <label>
-        Import memory
-        <input
-          type="file"
-          accept="application/json"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (!file) return;
-            if (!window.confirm("Replace tag memory on this device?")) return;
-            void file.text().then(async (text) => {
-              try {
-                await controller.importMemory(JSON.parse(text));
-                setMessage("Memory replaced.");
-              } catch (reason) {
-                setMessage(reason instanceof Error ? reason.message : "This file is not version 1 tag memory.");
-              }
-            });
-          }}
-        />
-      </label>
-      {message ? <p>{message}</p> : null}
-      <button type="button" onClick={onDone}>Back</button>
-    </section>
-  );
-}
-
-function PlanView(props: {
-  plan: Plan;
-  filter: Filter;
-  onFilter: (filter: Filter) => void;
-  onDiscard: () => void;
-  onSaveRow: (rowKey: string, tags: Tag[]) => Promise<void>;
-  onRename: (tag: string, name: string) => Promise<void>;
-  onConfirm: () => Promise<void>;
-}) {
-  const ready = props.plan.rows.filter((row) => row.state === "ready").length;
-  const ask = props.plan.rows.filter((row) => row.state === "ask").length;
-  const skipped = props.plan.rows.filter((row) => row.state === "skipped").length;
-  const musicNeedsTags = props.plan.rows.some((row) => row.state !== "skipped" && row.tags.length === 0);
-  const canConfirm = !musicNeedsTags && confirmCount(props.plan) > 0;
-  const rows = props.plan.rows.filter((row) => {
-    if (props.filter === "creates") return row.destinations.some((destination) => destination.kind === "create");
-    return row.state === props.filter;
-  });
-  return (
-    <section>
-      <p>{ready} ready, {ask} need a choice, {skipped} skipped, {props.plan.creates.length} playlists to create.</p>
-      {nothingToWrite(props.plan) ? <p>These tracks are already in place.</p> : null}
-      <p>
-        {(["ask", "ready", "skipped", "creates"] as const).map((name) => (
-          <button key={name} type="button" onClick={() => props.onFilter(name)}>{name}</button>
-        ))}
-      </p>
-      {props.filter === "creates"
-        ? props.plan.creates.map((create) => (
-            <label key={create.tag}>
-              {create.tag}
-              <input defaultValue={create.name} onBlur={(event) => void props.onRename(create.tag, event.target.value)} />
-            </label>
-          ))
-        : null}
-      {rows.map((row) => (
-        <RowEditor key={row.key} row={row} onSave={props.onSaveRow} />
-      ))}
-      <button type="button" disabled={!canConfirm} onClick={() => void props.onConfirm()}>
-        Update {confirmCount(props.plan)} playlists. The source playlist stays as it is.
-      </button>
-      <button type="button" onClick={props.onDiscard}>Discard plan</button>
-    </section>
-  );
-}
-
-function RowEditor({ row, onSave }: { row: PlanRow; onSave: (rowKey: string, tags: Tag[]) => Promise<void> }) {
-  const [selected, setSelected] = useState<Tag[]>(row.tags);
-  const [custom, setCustom] = useState("");
-  if (row.state === "skipped") {
-    return <article className="row"><p>{row.item.name}</p><p>Skipped</p></article>;
-  }
-  const suggestions = [...new Set([...row.tags, ...row.suggestions])];
-  return (
-    <article className="row">
-      <h3>{row.item.name}</h3>
-      <p>{row.item.artists.map((artist) => artist.name).join(", ")}</p>
-      {suggestions.map((tag) => (
-        <label key={tag}>
-          <input
-            type="checkbox"
-            checked={selected.includes(tag)}
-            onChange={() => setSelected((current) => current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag])}
-          />
-          {tag}
-        </label>
-      ))}
-      <input value={custom} onChange={(event) => setCustom(event.target.value)} placeholder="Add a tag" />
-      <button
-        type="button"
-        onClick={() => {
-          const tag = normalizeTag(custom);
-          if (!tag) return;
-          setSelected((current) => current.includes(tag) ? current : [...current, tag]);
-          setCustom("");
-        }}
-      >
-        Add tag
-      </button>
-      <ul>
-        {row.destinations.map((destination) => (
-          <li key={destination.kind === "existing" ? destination.playlistId : destination.tag}>
-            {destination.kind === "existing"
-              ? `${destination.name}${destination.alreadyPresent ? " · Already there" : ""}`
-              : `${destination.name} · Create`}
-          </li>
-        ))}
-      </ul>
-      <button type="button" disabled={selected.length === 0} onClick={() => void onSave(row.key, selected)}>Save choice</button>
-    </article>
-  );
-}
-
-function ResultView({ result, onRetry, onDone }: { result: ApplyResult; onRetry: () => Promise<void>; onDone: () => Promise<void> }) {
-  return (
-    <section>
-      <h2>Result</h2>
-      <p>Created {result.created.length}. Added {result.added.reduce((sum, entry) => sum + entry.trackIds.length, 0)}. Already present {result.alreadyPresent.reduce((sum, entry) => sum + entry.trackIds.length, 0)}. Failed {result.failed.length}.</p>
-      {result.failed.map((failure, index) => <p key={index}>{failure.message}</p>)}
-      {result.failed.length > 0 ? <button type="button" onClick={() => void onRetry()}>Retry</button> : null}
-      <button type="button" onClick={() => void onDone()}>Back to playlists</button>
-    </section>
+            {text.actions.leave}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
   );
 }

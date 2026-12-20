@@ -19,6 +19,7 @@ describe("openMemory", () => {
       ],
       groupTags: [],
       trackTags: [],
+      artistSources: [],
     });
     expect(await memory.getArtist("library", "a")).toBeNull();
     expect(await memory.exportAll()).toEqual({
@@ -28,6 +29,7 @@ describe("openMemory", () => {
       ],
       groupTags: [],
       trackTags: [],
+      artistSources: [],
     });
   });
 });

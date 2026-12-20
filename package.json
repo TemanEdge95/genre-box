@@ -1,14 +1,24 @@
 {
   "name": "genre-box",
   "private": true,
+  "version": "1.7.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev-mock": "vite --mode mock --port 5174 --strictPort",
     "build": "tsc --noEmit && vite build",
+    "release": "node src/app/bumpVersion.ts && vite build",
+    "mobile": "node src/app/bumpVersion.ts && vite build",
+    "pages": "node src/app/bumpVersion.ts && VITE_DISCOGS_KEY= VITE_DISCOGS_SECRET= vite build",
+    "github": "node src/app/bumpVersion.ts && VITE_DISCOGS_KEY= VITE_DISCOGS_SECRET= vite build --base /genre-box/ && cp dist/index.html dist/404.html",
     "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/icons-material": "^9.6.0",
+    "@mui/material": "^9.6.0",
     "idb": "8.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1"
