@@ -31,8 +31,8 @@ describe("spotify payloads", () => {
       mapPlaylist(
         { id: "p1", name: "Post Punk", description: "", items: { total: 5 }, owner: { id: "me" } },
         "me",
-      ).trackCount,
-    ).toBe(5);
+      ),
+    ).toMatchObject({ trackCount: 5, owned: true });
   });
 
   it("keeps a cover, preferring the smallest one that is still sharp", () => {
@@ -68,6 +68,30 @@ describe("spotify payloads", () => {
         "me",
       ).canAddTracks,
     ).toBe(true);
+    expect(
+      mapPlaylist(
+        {
+          id: "p2",
+          name: "Shared",
+          description: null,
+          owner: { id: "other" },
+          collaborative: true,
+        },
+        "me",
+      ).owned,
+    ).toBe(false);
+    expect(
+      mapPlaylist(
+        {
+          id: "p3",
+          name: "Followed",
+          description: "#post_punk",
+          owner: { id: "other" },
+          collaborative: false,
+        },
+        "me",
+      ).owned,
+    ).toBe(false);
   });
 
   it("maps tracks, episodes, and local files", () => {

@@ -1,6 +1,7 @@
 import { parseDescriptionTags } from "../../tags/normalize";
 import { text } from "../../text";
 import type { LibraryAccount, LibraryProvider, LibrarySetup, PlaylistSummary, PlaylistTagging } from "../types";
+import { userPlaylists } from "../userPlaylists";
 import { mockBrand } from "./brand";
 import {
   findTrack,
@@ -98,7 +99,7 @@ export function createMockLibrary(deps: {
       await pauseOnce();
       await deps.sleep(WAITS.list);
       catalog = readCatalog(deps.storage);
-      return catalog.playlists.map((playlist) => ({ ...playlist }));
+      return userPlaylists(catalog.playlists.map((playlist) => ({ ...playlist })));
     },
     async getItems(playlistId) {
       await deps.sleep(WAITS.items);
@@ -119,6 +120,7 @@ export function createMockLibrary(deps: {
         description: input.description,
         trackCount: 0,
         canAddTracks: true,
+        owned: true,
         revision: "1",
       };
       catalog.playlists.push(created);

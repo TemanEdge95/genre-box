@@ -251,10 +251,29 @@ describe("createSpotifyLibrary", () => {
     });
     const library = signedIn(fetchMock, async () => {});
     const playlists = await library.listPlaylists();
-    expect(playlists[0]).toMatchObject({ name: "Liked Songs", trackCount: 4, canAddTracks: false });
+    expect(playlists[0]).toMatchObject({ name: "Liked Songs", trackCount: 4, canAddTracks: false, owned: true });
     expect(playlists.map((playlist) => playlist.name)).toContain("Post Punk");
     const items = await library.getItems(playlists[0]!.id);
     expect(items[0]).toMatchObject({ id: "t1", name: "Song", artists: [{ id: "a", name: "Ada" }] });
+  });
+
+  it("lists playlists the user made and Liked Songs, and leaves followed playlists out", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/me")) return Response.json({ id: "me", display_name: "Me" });
+      if (url.includes("/me/tracks")) return Response.json({ items: [], total: 2, next: null });
+      return Response.json({
+        items: [
+          { id: "mine", name: "Mine", owner: { id: "me" }, collaborative: false },
+          { id: "followed", name: "Followed", description: "#post_punk", owner: { id: "other" }, collaborative: false },
+          { id: "shared", name: "Shared", description: "#darkwave", owner: { id: "other" }, collaborative: true },
+        ],
+        next: null,
+      });
+    });
+    const library = signedIn(fetchMock, async () => {});
+    const playlists = await library.listPlaylists();
+    expect(playlists.map((playlist) => playlist.name)).toEqual(["Liked Songs", "Mine"]);
   });
 
   it("loads the next playlist page from the current-user address when Spotify points at a removed user address", async () => {

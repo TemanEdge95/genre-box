@@ -56,6 +56,7 @@ describe("reloadGenres", () => {
     const getItems = vi.fn(async (id: string) => {
       if (id === "punk") return [song("old", "clash", "The Clash"), song("feat", "guest", "Guest")];
       if (id === "jazz") return [song("jazz", "miles", "Miles Davis")];
+      if (id === "followed") return [song("theirs", "other", "Other Act")];
       return [song("plain", "solo", "Solo Act")];
     });
     const provider = {
@@ -69,7 +70,12 @@ describe("reloadGenres", () => {
       provider,
       genres,
       memory: saved.store,
-      playlists: [playlist("punk", "#punk_rock"), playlist("mix", ""), playlist("jazz", "Late #jazz")],
+      playlists: [
+        playlist("punk", "#punk_rock"),
+        playlist("mix", ""),
+        playlist("jazz", "Late #jazz"),
+        { ...playlist("followed", "#post_punk"), canAddTracks: false, owned: false },
+      ],
       onProgress: (message) => progress.push(message),
       now: "t",
     });

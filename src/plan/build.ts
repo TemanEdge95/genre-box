@@ -1,4 +1,5 @@
 import type { LibraryItem, PlaylistSummary, PlaylistTagging } from "../library/types";
+import { isUserPlaylist } from "../library/userPlaylists";
 import { playlistNameFromTag, type Tag } from "../tags/normalize";
 import { artistIdsOf, type ChoiceScope } from "../tags/resolve";
 import { identity, isPresent } from "./presence";
@@ -73,7 +74,7 @@ export function destinationCandidates(
   const banned = new Set(excluded);
   return playlists.filter((playlist) => {
     const tags = tagsOf(playlist);
-    return playlist.canAddTracks && playlist.id !== sourcePlaylistId && tags.length > 0 && !tags.some((tag) => banned.has(tag));
+    return isUserPlaylist(playlist) && playlist.canAddTracks && playlist.id !== sourcePlaylistId && tags.length > 0 && !tags.some((tag) => banned.has(tag));
   });
 }
 
@@ -93,7 +94,7 @@ export function buildPlan(input: {
   const banned = new Set(input.excluded ?? []);
   const byTag = new Map<string, PlaylistSummary[]>();
   for (const playlist of input.playlists) {
-    if (!playlist.canAddTracks || playlist.id === input.sourcePlaylistId) continue;
+    if (!isUserPlaylist(playlist) || !playlist.canAddTracks || playlist.id === input.sourcePlaylistId) continue;
     const playlistTags = input.tagsOf(playlist);
     if (playlistTags.some((tag) => banned.has(tag))) continue;
     for (const tag of playlistTags) {

@@ -18,6 +18,7 @@ describe("playlistsToCompare", () => {
       playlist("b", "Archive", { description: "#archive #post_punk" }),
       playlist("c", "Liked", { description: "#post_punk", canAddTracks: false }),
       playlist("d", "Friday Mix"),
+      playlist("e", "Shared", { description: "#post_punk", owned: false }),
     ];
     expect(playlistsToCompare(playlists, testTagging.tagsOf, ["#archive"]).map((item) => item.id)).toEqual(["a"]);
   });

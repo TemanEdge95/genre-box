@@ -34,7 +34,7 @@ function track(id: string, name: string, artists: ArtistRef[], album: string, du
 }
 
 function playlist(id: string, name: string, description: string, trackCount: number, canAddTracks = true): PlaylistSummary {
-  return { id, name, description, trackCount, canAddTracks, revision: "1" };
+  return { id, name, description, trackCount, canAddTracks, owned: id === SAVED_TRACKS_ID || canAddTracks, revision: "1" };
 }
 
 export function freshCatalog(): MockCatalog {

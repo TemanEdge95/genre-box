@@ -1,4 +1,5 @@
 import { LibraryQuotaError, type LibraryAccount, type LibraryProvider, type LibrarySetup, type PlaylistSummary } from "../types";
+import { userPlaylists } from "../userPlaylists";
 import { text } from "../../text";
 import { chunk, mapItem, mapPlaylist } from "./map";
 import { createChallenge, createVerifier } from "./pkce";
@@ -177,6 +178,7 @@ export function createSpotifyLibrary(deps: {
       description: "",
       trackCount: typeof body.total === "number" ? body.total : null,
       canAddTracks: false,
+      owned: true,
     };
   }
   const library: LibraryProvider & LibrarySetup = {
@@ -295,7 +297,7 @@ export function createSpotifyLibrary(deps: {
       if (!userId) await this.getAccount();
       const playlists = await page("https://api.spotify.com/v1/me/playlists?limit=50", (item) => mapPlaylist(item, userId));
       const saved = await savedTracks();
-      return saved ? [saved, ...playlists] : playlists;
+      return userPlaylists(saved ? [saved, ...playlists] : playlists);
     },
     async getItems(playlistId) {
       const url = playlistId === SAVED_TRACKS_ID

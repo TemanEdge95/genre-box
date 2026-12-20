@@ -19,6 +19,7 @@ export function mapPlaylist(raw: unknown, currentUserId: string): PlaylistSummar
     description: playlist.description ?? "",
     trackCount: playlist.items?.total ?? playlist.tracks?.total ?? null,
     canAddTracks: playlist.owner?.id === currentUserId || playlist.collaborative === true,
+    owned: playlist.owner?.id === currentUserId,
     ...(imageUrl ? { imageUrl } : {}),
     ...(typeof playlist.snapshot_id === "string" && playlist.snapshot_id ? { revision: playlist.snapshot_id } : {}),
   };

@@ -165,7 +165,11 @@ describe("buildPlan", () => {
   });
 
   it("leaves out a playlist whose description has an excluded tag", () => {
-    const playlists = [playlist("keep", "#post_punk"), playlist("archive", "#archive #post_punk")];
+    const playlists = [
+      playlist("keep", "#post_punk"),
+      playlist("archive", "#archive #post_punk"),
+      { ...playlist("shared", "#post_punk"), owned: false },
+    ];
     expect(destinationCandidates(playlists, "source", testTagging.tagsOf, ["#archive"]).map((item) => item.id)).toEqual(["keep"]);
     const plan = buildPlan({
       sourcePlaylistId: "source",

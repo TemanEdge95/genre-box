@@ -1,6 +1,7 @@
 import type { GenreSource, GenreSuggestion } from "../genres/types";
 import type { LibraryProvider, PlaylistSummary } from "../library/types";
 import type { ArtistSourceRecord, TagMemory } from "../memory/types";
+import { isUserPlaylist } from "../library/userPlaylists";
 import { uniqueTags, type Tag } from "../tags/normalize";
 import { mainArtistOf } from "../tags/resolve";
 import { text } from "../text";
@@ -27,7 +28,7 @@ export async function reloadGenres(input: {
 }): Promise<GenreReload> {
   const report = input.onProgress ?? (() => {});
   const tagsOf = input.provider.tagging.tagsOf;
-  const tagged = input.playlists.filter((playlist) => tagsOf(playlist).length > 0);
+  const tagged = input.playlists.filter((playlist) => isUserPlaylist(playlist) && tagsOf(playlist).length > 0);
   const artists = new Map<string, { name: string; playlistTags: Tag[] }>();
   for (const [index, playlist] of tagged.entries()) {
     throwIfAborted(input.signal);

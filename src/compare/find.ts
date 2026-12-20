@@ -1,4 +1,5 @@
 import type { LibraryItem, PlaylistSummary } from "../library/types";
+import { isUserPlaylist } from "../library/userPlaylists";
 import type { Tag } from "../tags/normalize";
 import { mainArtistOf } from "../tags/resolve";
 
@@ -37,7 +38,7 @@ export function playlistsToCompare(
   const banned = new Set(excluded);
   return playlists.filter((playlist) => {
     const tags = tagsOf(playlist);
-    return playlist.canAddTracks && tags.length > 0 && !tags.some((tag) => banned.has(tag));
+    return isUserPlaylist(playlist) && playlist.canAddTracks && tags.length > 0 && !tags.some((tag) => banned.has(tag));
   });
 }
 

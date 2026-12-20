@@ -9,6 +9,7 @@ import { buildPlan, decisionsFromPlan, rowsCovered, type Plan } from "../plan/bu
 import { reloadGenres } from "./reload-genres";
 import { scanPlaylist, type ScanContext } from "./scan";
 import { readExcludedTags } from "../compare/excluded";
+import { userPlaylists } from "../library/userPlaylists";
 import { COMPARE_KEY, DRAFT_KEY, PLAYLIST_CACHE_KEY } from "../preferences/keys";
 import { readSavedWork, writeSavedWork, type SetupSection } from "../preferences/work";
 import { text } from "../text";
@@ -78,7 +79,9 @@ const QUOTA_KEYS = [QUOTA_BLOCK_KEY, QUOTA_RETRY_KEY, QUOTA_RETRY_EXACT_KEY];
 function readPlaylistCache(storage: Storage): PlaylistSummary[] | null {
   try {
     const value = JSON.parse(storage.getItem(PLAYLIST_CACHE_KEY) ?? "null") as unknown;
-    return Array.isArray(value) && value.length > 0 ? (value as PlaylistSummary[]) : null;
+    if (!Array.isArray(value) || value.length === 0) return null;
+    const kept = userPlaylists(value as PlaylistSummary[]);
+    return kept.length > 0 ? kept : null;
   } catch {
     return null;
   }

@@ -13,6 +13,8 @@ export interface PlaylistSummary {
   description: string;
   trackCount: number | null;
   canAddTracks: boolean;
+  /** True when the signed-in user made this playlist, or when it is Liked Songs. */
+  owned?: boolean;
   /** A picture of the playlist, when the library has one. */
   imageUrl?: string;
   /**

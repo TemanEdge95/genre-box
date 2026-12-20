@@ -52,7 +52,8 @@ describe("mock library", () => {
     const playlists = await mock.listPlaylists();
     expect(playlists[0]).toMatchObject({ id: "saved-tracks", canAddTracks: false });
     expect(playlists.some((playlist) => playlist.description.includes("#post_punk"))).toBe(true);
-    expect(playlists.some((playlist) => playlist.canAddTracks === false && playlist.id !== "saved-tracks")).toBe(true);
+    expect(playlists.some((playlist) => playlist.id === "friend-mix")).toBe(false);
+    expect(playlists.every((playlist) => playlist.id === "saved-tracks" || playlist.owned === true)).toBe(true);
     expect(playlists.length).toBeGreaterThan(24);
   });
 
