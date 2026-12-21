@@ -114,6 +114,7 @@ export const ru: Messages = {
 
   library: {
     requestFailed: (status: number) => `Запрос к библиотеке не удался (${status}).`,
+    clientIdNeeded: "Сохраните ID клиента библиотеки в Настройках и подключитесь снова.",
     createFailed: (status: number) => `Не удалось создать плейлист (${status}).`,
     addFailed: (status: number) => `Не удалось добавить треки (${status}).`,
     removeFailed: (status: number) => `Не удалось удалить треки (${status}).`,

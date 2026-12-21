@@ -90,7 +90,7 @@ export function createSpotifyLibrary(deps: {
   function refreshTokens(): Promise<boolean> {
     refreshing ??= (async () => {
       const current = readTokens();
-      if (!current?.refresh_token) return false;
+      if (!current?.refresh_token || !readClientId()) return false;
       const response = await deps.fetch(TOKEN_URL, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -118,6 +118,7 @@ export function createSpotifyLibrary(deps: {
     return refreshing;
   }
   async function request(url: string, init: RequestInit = {}, attempt = 0, signedAgain = false): Promise<Response> {
+    if (!readClientId()) throw new Error(text.library.clientIdNeeded);
     let tokens = readTokens();
     if (tokens?.refresh_token && tokens.expires_at - EXPIRY_MARGIN_MS <= Date.now()) {
       await refreshTokens();
@@ -241,6 +242,7 @@ export function createSpotifyLibrary(deps: {
       const params = new URLSearchParams(deps.readLocation().search);
       const code = params.get("code");
       const state = params.get("state");
+      if (!code && !readClientId()) return null;
       if (code) {
         try {
           const verifier = deps.storage.getItem(VERIFIER_KEY) ?? deps.session.getItem(VERIFIER_KEY);

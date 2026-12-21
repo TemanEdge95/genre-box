@@ -169,6 +169,29 @@ describe("createSpotifyLibrary", () => {
       expect(fetchMock.mock.calls.filter((call) => String(call[0]).includes("/api/token"))).toHaveLength(1);
     });
 
+    it("does not call the library with an empty client id when a saved sign-in needs a refresh", async () => {
+      const fetchMock = vi.fn(async () => new Response("", { status: 401 }));
+      const tokens = storage();
+      const spotify = createSpotifyLibrary({
+        fetch: fetchMock,
+        storage: tokens,
+        session: storage(),
+        redirectUri: "http://127.0.0.1:5173/callback",
+        sleep: async () => {},
+        randomBytes: () => new Uint8Array(64),
+        navigate: () => {},
+        readLocation: () => ({ search: "" }),
+      });
+      tokens.setItem(
+        "genre-box.spotify.tokens",
+        JSON.stringify({ access_token: "old", refresh_token: "refresh", expires_at: 1 }),
+      );
+      expect(spotify.getValue("client-id")).toBe("");
+      expect(await spotify.getAccount()).toBeNull();
+      await expect(spotify.checkQuota()).rejects.toThrow("Save the library client ID in Settings, then connect again.");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("ends the session when Spotify refuses the refresh token", async () => {
       const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
         String(input).includes("/api/token")

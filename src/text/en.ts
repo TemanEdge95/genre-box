@@ -111,6 +111,7 @@ export const en = {
 
   library: {
     requestFailed: (status: number) => `The library request failed (${status}).`,
+    clientIdNeeded: "Save the library client ID in Settings, then connect again.",
     createFailed: (status: number) => `Could not create the playlist (${status}).`,
     addFailed: (status: number) => `Could not add the tracks (${status}).`,
     removeFailed: (status: number) => `Could not remove the tracks (${status}).`,
