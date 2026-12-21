@@ -35,6 +35,10 @@ const controller = {
     return { artists: 0, lookupFailed: 0 };
   },
   async importMemory() {},
+  async saveArtistGenres() {},
+  async addArtist() {
+    return true;
+  },
   async loadDraft() {
     return null;
   },
@@ -46,6 +50,12 @@ const controller = {
     throw new Error("unused");
   },
   async renameCreate() {
+    throw new Error("unused");
+  },
+  async askAgain() {
+    throw new Error("unused");
+  },
+  async removeCreate() {
     throw new Error("unused");
   },
   async confirm() {
@@ -64,6 +74,15 @@ const controller = {
   chooseArtist() {
     throw new Error("unused");
   },
+  createComparePlaylist() {
+    throw new Error("unused");
+  },
+  updateComparePlaylist() {
+    throw new Error("unused");
+  },
+  removeComparePlaylist() {
+    throw new Error("unused");
+  },
   async confirmCompare() {
     throw new Error("unused");
   },
@@ -77,6 +96,10 @@ const controller = {
   rememberAccount() {},
   savedAccount: () => null,
   lastResult: () => null,
+  lightLoads: () => false,
+  setLightLoads() {},
+  needsQuotaCheck: () => true,
+  async clearSavedData() {},
 } satisfies AppController;
 
 describe("App", () => {
@@ -183,12 +206,17 @@ describe("App", () => {
 
   it("draws the settings the library describes and saves them back through the library", async () => {
     const saved: Array<[string, string]> = [];
+    let current = "client";
     const described = {
       ...controller,
       setup: {
         ...controller.setup,
         isConfigured: () => false,
-        setValue: (id: string, value: string) => void saved.push([id, value]),
+        getValue: () => current,
+        setValue: (id: string, value: string) => {
+          current = value;
+          saved.push([id, value]);
+        },
       },
     } satisfies AppController;
     const view = within(render(<App controller={described} storageAvailable />).container);
@@ -197,12 +225,17 @@ describe("App", () => {
     expect(view.getByRole("heading", { name: "API" })).toBeTruthy();
     expect(view.getByRole("heading", { name: "Memory" })).toBeTruthy();
     expect(view.getByRole("button", { name: "Import memory" })).toBeTruthy();
-    expect(view.queryByRole("navigation", { name: "Settings actions" })).toBeNull();
+    const actions = view.getByRole("navigation", { name: "Settings actions" });
+    expect(actions.contains(view.getByRole("button", { name: "Save" }))).toBe(true);
+    expect(view.getByRole("heading", { name: "Memory" }).closest(".MuiCard-root")?.contains(view.getByRole("button", { name: "Save" }))).toBe(false);
     expect(view.queryByRole("button", { name: "Back" })).toBeNull();
     expect(view.getByText("Example detail: example-value")).toBeTruthy();
+    expect((view.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(field, { target: { value: "abc" } });
+    expect((view.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(view.getByRole("button", { name: "Save" }));
     expect(saved).toEqual([["id", "abc"]]);
+    expect((view.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("lists the setup of each genre source after the library and saves it too", async () => {
@@ -228,6 +261,111 @@ describe("App", () => {
     fireEvent.change(key, { target: { value: "new" } });
     fireEvent.click(view.getByRole("button", { name: "Save" }));
     expect(saved).toEqual([["key", "new"]]);
+  });
+
+  it("asks before leaving Settings with unsaved API changes", async () => {
+    localStorage.setItem("genre-box.how-it-works-seen", "1");
+    const values = { id: "client" };
+    const signedIn = {
+      ...controller,
+      setup: {
+        ...controller.setup,
+        getValue: (id: string) => values[id as "id"] ?? "",
+        setValue: (id: string, value: string) => {
+          values[id as "id"] = value;
+        },
+      },
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={signedIn} storageAvailable />).container);
+    const bar = within(await view.findByRole("banner"));
+    fireEvent.click(bar.getByRole("button", { name: "Settings" }));
+    fireEvent.click(bar.getByRole("button", { name: "Main page" }));
+    expect(await view.findByRole("heading", { name: "Source playlist" })).toBeTruthy();
+    await expect.poll(() => (history.state as { genreBox?: { screen?: string } } | null)?.genreBox?.screen).toBe("playlists");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(bar.getByRole("button", { name: "Settings" }));
+    await expect.poll(() => (history.state as { genreBox?: { screen?: string } } | null)?.genreBox?.screen).toBe("settings");
+    fireEvent.change(view.getByLabelText("Example id"), { target: { value: "next-client" } });
+    fireEvent.click(bar.getByRole("button", { name: "Main page" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Leave Settings without saving your changes?");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+    expect(view.getByRole("heading", { name: "Settings" })).toBeTruthy();
+    expect((view.getByLabelText("Example id") as HTMLInputElement).value).toBe("next-client");
+
+    fireEvent.click(bar.getByRole("button", { name: "Main page" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Leave" }));
+    expect(await view.findByRole("heading", { name: "Source playlist" })).toBeTruthy();
+    expect(values.id).toBe("client");
+  });
+
+  it("asks before the system leaves Settings with unsaved API changes", async () => {
+    localStorage.setItem("genre-box.how-it-works-seen", "1");
+    const signedIn = {
+      ...controller,
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={signedIn} storageAvailable />).container);
+    const bar = within(await view.findByRole("banner"));
+    fireEvent.click(bar.getByRole("button", { name: "Settings" }));
+    fireEvent.change(view.getByLabelText("Example id"), { target: { value: "next-client" } });
+    history.back();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Leave Settings without saving your changes?");
+    expect(screen.getByRole("heading", { name: "Settings", hidden: true })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+    expect(view.getByRole("heading", { name: "Settings" })).toBeTruthy();
+    history.back();
+    if (!screen.queryByRole("dialog")) {
+      await expect.poll(() => (history.state as { genreBox?: { screen?: string } } | null)?.genreBox?.screen).toBe("settings");
+      history.back();
+    }
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Leave" }));
+    expect(await view.findByRole("heading", { name: "Source playlist" })).toBeTruthy();
+  });
+
+  it("places How it works between the main tabs and the card that holds the button", async () => {
+    localStorage.setItem("genre-box.how-it-works-seen", "1");
+    const signedIn = {
+      ...controller,
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+      async listPlaylists() {
+        return [{ id: "p", name: "Kept", description: "", trackCount: 1, canAddTracks: true }];
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={signedIn} storageAvailable />).container);
+    expect(await view.findByRole("heading", { name: "Source playlist" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "How it works" }));
+    const source = view.getByRole("heading", { name: "Source playlist" }).closest(".MuiCard-root");
+    const sortHelp = view.getByRole("heading", { name: "How it works" }).closest(".MuiCard-root");
+    const tools = view.getByRole("group", { name: "Tools" });
+    expect(source).toBeTruthy();
+    expect(sortHelp).toBeTruthy();
+    expect(tools.compareDocumentPosition(sortHelp as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect((sortHelp as Node).compareDocumentPosition(source as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(within(tools).getByRole("button", { name: "Compare" }));
+    expect(view.getByRole("heading", { name: "Compare playlists" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "How it works" }));
+    const compare = view.getByRole("heading", { name: "Compare playlists" }).closest(".MuiCard-root");
+    const compareHelp = view.getByRole("heading", { name: "How it works" }).closest(".MuiCard-root");
+    expect(compare).toBeTruthy();
+    expect(compareHelp).toBeTruthy();
+    expect(tools.compareDocumentPosition(compareHelp as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect((compareHelp as Node).compareDocumentPosition(compare as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.screen-stack\s*\{[^}]*gap:\s*16px/s);
   });
 
   it("tells the help text where tags live from the library", async () => {
@@ -258,7 +396,7 @@ describe("App", () => {
     } satisfies AppController;
     const view = within(render(<App controller={scanning} storageAvailable />).container);
     fireEvent.click(await view.findByRole("option", { name: /Test Sorter/ }));
-    fireEvent.click(view.getByRole("button", { name: "Scan" }));
+    fireEvent.click(within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }));
     expect(await view.findByText("Reading playlists, 1 of 2: Test Sorter.")).toBeTruthy();
     expect(view.queryByText("Nothing is written yet.")).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "Stop" }));
@@ -279,7 +417,8 @@ describe("App", () => {
     const heading = view.getByRole("heading", { name: "Source playlist" }).closest(".source-heading");
     expect(heading?.textContent).toContain("How it works");
     const actions = view.getByRole("navigation", { name: "Playlist actions" });
-    expect(actions.textContent).toContain("Scan");
+    expect(actions.textContent).toContain("Sort");
+    expect(within(actions).getByRole("button", { name: "Sort" }).querySelector("[data-symbol='sort']")).toBeTruthy();
     expect(actions.closest(".motion-screen")).toBeNull();
     fireEvent.click(bar.getByRole("button", { name: "Settings" }));
     expect(bar.queryByRole("button", { name: "Settings" })).toBeNull();
@@ -313,7 +452,7 @@ describe("App", () => {
     expect(view.getByText("1 of 2 playlists")).toBeTruthy();
     fireEvent.click(options[0] as HTMLElement);
     expect(view.getByRole("option", { name: /Jazz Standards/ }).getAttribute("aria-selected")).toBe("true");
-    expect((view.getByRole("button", { name: "Scan" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("credits the library and links the chosen playlist back to it", async () => {
@@ -329,11 +468,11 @@ describe("App", () => {
     const view = within(render(<App controller={signedIn} storageAvailable />).container);
     const bar = within(await view.findByRole("banner"));
     expect(bar.getByRole("img", { name: "Example Library" })).toBeTruthy();
-    expect(view.queryByRole("link", { name: /Open Example Library/ })).toBeNull();
-    fireEvent.click(await view.findByRole("option", { name: /Post Punk/ }));
-    const link = view.getByRole("link", { name: /Open Example Library/ });
+    const link = await view.findByRole("link", { name: /Open Example Library/ });
     expect(link.getAttribute("href")).toBe("https://library.example/playlist/a");
     expect(link.getAttribute("rel")).toContain("noopener");
+    fireEvent.click(await view.findByRole("option", { name: /Post Punk/ }));
+    expect(view.getByRole("option", { name: /Post Punk/ }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("does not resume a stopped library load", async () => {
@@ -357,6 +496,27 @@ describe("App", () => {
     expect(view.getByRole("button", { name: "Load playlists" })).toBeTruthy();
   });
 
+  it("opens saved playlists without the extra quota check when light loads are on", async () => {
+    let checked = false;
+    const light = {
+      ...controller,
+      lightLoads: () => true,
+      needsQuotaCheck: () => false,
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+      async listPlaylists() {
+        return [{ id: "p", name: "Test Sorter", description: "", trackCount: 1, canAddTracks: true }];
+      },
+      async checkQuota() {
+        checked = true;
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={light} storageAvailable />).container);
+    expect(await view.findByRole("option", { name: /Test Sorter/ })).toBeTruthy();
+    expect(checked).toBe(false);
+  });
+
   it("says when to come back if the quota is used up, and still shows saved playlists", async () => {
     const signedIn = {
       ...controller,
@@ -375,14 +535,14 @@ describe("App", () => {
     expect((await view.findByRole("alert")).textContent).toContain("come back after");
     expect(view.getByRole("option", { name: /Kept/ })).toBeTruthy();
     expect((view.getByLabelText("Search playlists") as HTMLInputElement).disabled).toBe(true);
-    expect((view.getByRole("button", { name: "Scan" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }) as HTMLButtonElement).disabled).toBe(true);
     expect((view.getByRole("button", { name: "Reload playlists" }) as HTMLButtonElement).disabled).toBe(true);
     expect((view.getByRole("button", { name: "Reload genres" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(view.getByRole("group", { name: "Tools" })).getByRole("button", { name: "Compare" }));
     expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Compare" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(view.getByRole("group", { name: "Tools" })).getByRole("button", { name: "Excluded" }));
-    expect((view.getByLabelText("Add a tag") as HTMLInputElement).disabled).toBe(false);
-    expect((view.getByRole("button", { name: "Add tag" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((view.getByLabelText("Genre name") as HTMLInputElement).disabled).toBe(false);
+    expect((view.getByRole("button", { name: "Add", exact: true }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("shows the return time when a scan hits the quota", async () => {
@@ -404,9 +564,9 @@ describe("App", () => {
     } satisfies AppController;
     const view = within(render(<App controller={signedIn} storageAvailable />).container);
     fireEvent.click(await view.findByRole("option", { name: /Kept/ }));
-    fireEvent.click(view.getByRole("button", { name: "Scan" }));
+    fireEvent.click(within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }));
     expect((await view.findByRole("alert")).textContent).toContain("come back after");
-    expect((view.getByRole("button", { name: "Scan" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("keeps Sort and Compare on the chooser and swaps the main button", async () => {
@@ -426,15 +586,15 @@ describe("App", () => {
     const tools = within(await view.findByRole("group", { name: "Tools" }));
     expect(tools.getByRole("button", { name: "Sort" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(view.getByRole("button", { name: "How it works" }));
-    expect(view.getByText("Tags on the Excluded tab are left out of suggestions, saved choices, and destination playlists.")).toBeTruthy();
+    expect(view.getByText("Genres on the Excluded tab are left out of suggestions, saved choices, and the playlists tracks go to.")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Continue" }));
     await expect.poll(() => view.queryByRole("heading", { name: "How it works" }), { timeout: 3000 }).toBeNull();
     fireEvent.click(tools.getByRole("button", { name: "Compare" }));
     expect(view.queryByRole("heading", { name: "Source playlist" })).toBeNull();
     expect(view.getByRole("heading", { name: "Compare playlists" })).toBeTruthy();
-    expect(view.queryByLabelText("Add a tag")).toBeNull();
+    expect(view.queryByLabelText("Genre name")).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "How it works" }));
-    expect(view.getByText("Compare looks through the tagged playlists you can edit. Untagged playlists, and playlists with a hashtag from the Excluded tab, are left out.")).toBeTruthy();
+    expect(view.getByText("Compare checks the playlists with genres that you can edit. Playlists with no genres, and playlists that use a hashtag from Excluded, are left out.")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Continue" }));
     expect(await view.findByRole("heading", { name: "Compare playlists" })).toBeTruthy();
     await expect.poll(() => view.queryByRole("heading", { name: "How it works" }), { timeout: 3000 }).toBeNull();
@@ -443,11 +603,11 @@ describe("App", () => {
     expect(view.getByRole("button", { name: "Reload playlists" })).toBeTruthy();
     expect(view.getByRole("button", { name: "Reload genres" })).toBeTruthy();
     fireEvent.click(tools.getByRole("button", { name: "Excluded" }));
-    expect(view.getByRole("heading", { name: "Excluded tags" })).toBeTruthy();
-    expect(within(view.getByRole("navigation", { name: "Playlist actions" })).queryByRole("button", { name: "Scan" })).toBeNull();
+    expect(view.getByRole("heading", { name: "Excluded genres" })).toBeTruthy();
+    expect(within(view.getByRole("navigation", { name: "Playlist actions" })).queryByRole("button", { name: "Sort" })).toBeNull();
     expect(within(view.getByRole("navigation", { name: "Playlist actions" })).queryByRole("button", { name: "Compare" })).toBeNull();
-    fireEvent.change(view.getByLabelText("Add a tag"), { target: { value: "#archive" } });
-    fireEvent.click(view.getByRole("button", { name: "Add tag" }));
+    fireEvent.change(view.getByLabelText("Genre name"), { target: { value: "#archive" } });
+    fireEvent.click(view.getByRole("button", { name: "Add", exact: true }));
     expect(view.getByRole("button", { name: "Remove #archive" })).toBeTruthy();
     fireEvent.click(tools.getByRole("button", { name: "Sort" }));
     expect(view.getByRole("heading", { name: "Source playlist" })).toBeTruthy();
@@ -479,7 +639,7 @@ describe("App", () => {
     } satisfies AppController;
     const view = within(render(<App controller={described} storageAvailable />).container);
     const hint = await view.findByText(
-      "On iPhone, use Share, then Add to Home Screen. Sign-in opens in the browser and returns to the redirect address.",
+      "On your phone, tap Share, then Add to Home Screen. Sign-in opens in the browser and comes back to the redirect address.",
     );
     expect(hint.classList.contains("settings-phone-hint")).toBe(true);
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
@@ -515,8 +675,8 @@ describe("App", () => {
     const view = within(render(<App controller={signedIn} storageAvailable />).container);
     const tools = within(await view.findByRole("group", { name: "Tools" }));
     fireEvent.click(tools.getByRole("button", { name: "Data" }));
-    expect(await view.findByRole("heading", { name: "Saved tags" })).toBeTruthy();
-    expect(view.getByRole("heading", { name: "Saved tags" }).closest(".MuiCard-root")).toBeTruthy();
+    expect(await view.findByRole("heading", { name: "Saved genres" })).toBeTruthy();
+    expect(view.getByRole("heading", { name: "Saved genres" }).closest(".MuiCard-root")).toBeTruthy();
     expect(await view.findByText("Ada")).toBeTruthy();
     const artistCard = view.getByRole("heading", { name: "Ada" }).closest(".track-card");
     expect(artistCard?.classList.contains("MuiPaper-outlined")).toBe(true);
@@ -526,10 +686,149 @@ describe("App", () => {
     expect(view.queryByText("#post_punk")).toBeNull();
     expect(view.getByText("#punk_rock")).toBeTruthy();
     expect(view.getByText("#gothic_rock")).toBeTruthy();
-    expect(within(artistCard as HTMLElement).queryByText("Saved tags")).toBeNull();
-    fireEvent.change(view.getByLabelText("Search saved tags"), { target: { value: "jazz" } });
+    expect(within(artistCard as HTMLElement).queryByText("Saved genres")).toBeNull();
+    fireEvent.change(view.getByLabelText("Search saved genres"), { target: { value: "jazz" } });
     expect(view.queryByText("Ada")).toBeNull();
     expect(view.getByText("No artists match your search.")).toBeTruthy();
+  });
+
+  it("saves edited genre tags from the Data tab only after Save", async () => {
+    const saved: Array<{ artistId: string; tags: string[] }>[] = [];
+    const signedIn = {
+      ...controller,
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+      async listPlaylists() {
+        return [{ id: "p", name: "Kept", description: "", trackCount: 1, canAddTracks: true }];
+      },
+      async exportMemory() {
+        return {
+          version: 1 as const,
+          artistTags: [],
+          groupTags: [],
+          trackTags: [],
+          artistSources: [{
+            providerId: "library",
+            artistId: "ada",
+            artistName: "Ada",
+            playlistTags: ["#punk_rock"],
+            sourceTags: [{ tag: "#gothic_rock", weight: 2 }],
+            updatedAt: "t",
+          }],
+        };
+      },
+      async saveArtistGenres(changes: Array<{ artistId: string; tags: string[] }>) {
+        saved.push(changes);
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={signedIn} storageAvailable />).container);
+    fireEvent.click(within(await view.findByRole("group", { name: "Tools" })).getByRole("button", { name: "Data" }));
+    expect(await view.findByRole("heading", { name: "Ada" })).toBeTruthy();
+    const save = view.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(view.getByRole("button", { name: "Remove #gothic_rock" }));
+    expect(save.disabled).toBe(false);
+    expect(saved).toEqual([]);
+    fireEvent.click(save);
+    await expect.poll(() => saved).toEqual([[{ artistId: "ada", tags: [] }]]);
+    await expect.poll(() => (view.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("locks Data while a new artist is being added and saves that artist", async () => {
+    const added: Array<{ name: string; tags: string[] }> = [];
+    const signedIn = {
+      ...controller,
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+      async listPlaylists() {
+        return [{ id: "p", name: "Kept", description: "", trackCount: 1, canAddTracks: true }];
+      },
+      async exportMemory() {
+        return {
+          version: 1 as const,
+          artistTags: [],
+          groupTags: [],
+          trackTags: [],
+          artistSources: [{
+            providerId: "library",
+            artistId: "ada",
+            artistName: "Ada",
+            playlistTags: ["#punk_rock"],
+            sourceTags: [{ tag: "#gothic_rock", weight: 2 }],
+            updatedAt: "t",
+          }],
+        };
+      },
+      async addArtist(artist: { name: string; tags: string[] }) {
+        added.push(artist);
+        return true;
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={signedIn} storageAvailable />).container);
+    fireEvent.click(within(await view.findByRole("group", { name: "Tools" })).getByRole("button", { name: "Data" }));
+    expect(await view.findByRole("heading", { name: "Ada" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Add artist" }));
+    expect((view.getByLabelText("Search saved genres") as HTMLInputElement).disabled).toBe(true);
+    expect(view.queryByRole("button", { name: "Reload playlists" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Reload genres" })).toBeNull();
+    const discard = view.getByRole("button", { name: "Discard" });
+    expect(discard.classList.contains("nav-compact")).toBe(true);
+    expect(discard.querySelector(".MuiButton-startIcon")).toBeTruthy();
+    expect(discard.querySelector(".nav-label")?.textContent).toBe("Discard");
+    expect((view.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(view.getByLabelText("Artist name"), { target: { value: "Ploho" } });
+    expect((view.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(view.getByRole("button", { name: "Save" }));
+    await expect.poll(() => added).toEqual([{ name: "Ploho", tags: [] }]);
+  });
+
+  it("discards a new artist card and brings the reload buttons back", async () => {
+    const added: Array<{ name: string; tags: string[] }> = [];
+    const signedIn = {
+      ...controller,
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+      async listPlaylists() {
+        return [{ id: "p", name: "Kept", description: "", trackCount: 1, canAddTracks: true }];
+      },
+      async exportMemory() {
+        return {
+          version: 1 as const,
+          artistTags: [],
+          groupTags: [],
+          trackTags: [],
+          artistSources: [{
+            providerId: "library",
+            artistId: "ada",
+            artistName: "Ada",
+            playlistTags: ["#punk_rock"],
+            sourceTags: [{ tag: "#gothic_rock", weight: 2 }],
+            updatedAt: "t",
+          }],
+        };
+      },
+      async addArtist(artist: { name: string; tags: string[] }) {
+        added.push(artist);
+        return true;
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={signedIn} storageAvailable />).container);
+    fireEvent.click(within(await view.findByRole("group", { name: "Tools" })).getByRole("button", { name: "Data" }));
+    expect(await view.findByRole("heading", { name: "Ada" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Add artist" }));
+    fireEvent.change(view.getByLabelText("Artist name"), { target: { value: "Ploho" } });
+    fireEvent.click(view.getByRole("button", { name: "Discard" }));
+    expect(view.queryByLabelText("Artist name")).toBeNull();
+    expect(view.getByRole("button", { name: "Add artist" })).toBeTruthy();
+    expect((view.getByLabelText("Search saved genres") as HTMLInputElement).disabled).toBe(false);
+    expect(view.getByRole("button", { name: "Reload playlists" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Reload genres" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Discard" })).toBeNull();
+    expect(added).toEqual([]);
+    expect((view.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("reloads genres from the playlists already loaded", async () => {
@@ -553,9 +852,9 @@ describe("App", () => {
     expect(await view.findByText("Saved genres for 2 artists.")).toBeTruthy();
   });
 
-  it("blocks the app when local storage cannot remember tags", () => {
+  it("blocks the app when local storage cannot save work", () => {
     render(<App controller={null} storageAvailable={false} />);
-    expect(screen.getByText(/cannot remember tags/i)).toBeTruthy();
+    expect(screen.getByText("This browser cannot save your work, so sorting is unavailable.")).toBeTruthy();
   });
 
   it("returns from settings and from help when the system goes back", async () => {
@@ -615,8 +914,8 @@ describe("App", () => {
     const view = within(render(<App controller={signedIn} storageAvailable />).container);
     const bar = within(await view.findByRole("banner"));
     expect(bar.getByRole("button", { name: "Settings" })).toBeTruthy();
-    fireEvent.click(await view.findByRole("button", { name: "Resume plan" }));
-    expect(await view.findByRole("button", { name: /ready/ })).toBeTruthy();
+    fireEvent.click(await view.findByRole("button", { name: "Resume sort" }));
+    expect(await view.findByRole("button", { name: /Ready/ })).toBeTruthy();
     expect(bar.queryByRole("button", { name: "Settings" })).toBeNull();
     expect(bar.queryByRole("button", { name: "Main page" })).toBeNull();
   });

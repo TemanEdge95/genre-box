@@ -1,5 +1,6 @@
 import { normalizeTag, type Tag } from "../../tags/normalize";
 import { text } from "../../text";
+import { names } from "../../text/names";
 import { GenreLookupError, type GenreSource, type GenreSuggestion } from "../types";
 
 const API = "https://www.wikidata.org/w/api.php";
@@ -70,11 +71,11 @@ export function createWikidataSource(deps: {
           const error = record(body.error);
           if (typeof error.code !== "string") return body;
           if (error.code !== "ratelimited" && error.code !== "maxlag") {
-            throw new GenreLookupError(text.genres.answered(text.genres.wikidata.label, error.code));
+            throw new GenreLookupError(text.genres.answered(names.wikidata, error.code));
           }
           busy = true;
         } else if (response.status === 429 || response.status >= 500) busy = true;
-        else throw new GenreLookupError(text.genres.answered(text.genres.wikidata.label, response.status));
+        else throw new GenreLookupError(text.genres.answered(names.wikidata, response.status));
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") throw error;
         if (error instanceof GenreLookupError) throw error;
@@ -116,7 +117,9 @@ export function createWikidataSource(deps: {
 
   return {
     id: "wikidata",
-    label: text.genres.wikidata.label,
+    get label() {
+      return names.wikidata;
+    },
     isConfigured: () => true,
     async getArtistTags(artistName): Promise<GenreSuggestion[]> {
       const name = artistName.trim();

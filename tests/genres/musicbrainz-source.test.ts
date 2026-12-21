@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMusicBrainzSource } from "../../src/genres/musicbrainz/source";
 import { GenreLookupError } from "../../src/genres/types";
+import { applyLocale } from "../../src/text";
 
 describe("createMusicBrainzSource", () => {
   it("reads genres for the best artist match and waits between requests", async () => {
@@ -81,5 +82,14 @@ describe("createMusicBrainzSource", () => {
       sleep: async () => {},
     });
     await expect(source.getArtistTags("Artist")).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("reads its name from the active locale catalog", () => {
+    const source = createMusicBrainzSource({ fetch: vi.fn(), sleep: async () => {} });
+    applyLocale("en");
+    expect(source.label).toBe("MusicBrainz");
+    applyLocale("ru");
+    expect(source.label).toBe("MusicBrainz");
+    applyLocale("en");
   });
 });

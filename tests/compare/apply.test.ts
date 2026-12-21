@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { applyCompare, confirmCompare, movesFor } from "../../src/compare/apply";
 import type { CompareGroup } from "../../src/compare/find";
 import { LibraryQuotaError, type LibraryProvider } from "../../src/library/types";
+import { text } from "../../src/text";
 import { testBrand } from "../support/brand";
 import { testTagging } from "../support/tagging";
 
@@ -19,6 +20,16 @@ describe("movesFor", () => {
     expect(movesFor(group, "post")).toEqual({
       add: [{ playlistId: "post", trackIds: ["t2"] }],
       remove: [{ playlistId: "rock", trackIds: ["t1", "t2"] }],
+    });
+  });
+
+  it("moves every track of the artist into a playlist that will be created", () => {
+    expect(movesFor(group, "create-1")).toEqual({
+      add: [{ playlistId: "create-1", trackIds: ["t1", "t2"] }],
+      remove: [
+        { playlistId: "post", trackIds: ["t1"] },
+        { playlistId: "rock", trackIds: ["t1", "t2"] },
+      ],
     });
   });
 });
@@ -120,5 +131,73 @@ describe("applyCompare", () => {
       expect(outcome.result.added).toEqual([{ playlistId: "post", trackIds: ["t2"] }]);
       expect(outcome.result.removed).toEqual([{ playlistId: "rock", trackIds: ["t1", "t2"] }]);
     }
+  });
+
+  it("creates a chosen playlist, then moves the artist into it", async () => {
+    const { provider, addTracks, removeTracks } = library();
+    const createPlaylist = vi.spyOn(provider, "createPlaylist");
+    const result = await applyCompare({
+      provider,
+      groups: [group],
+      choices: new Map([["ada", "create-1"]]),
+      creates: [{ key: "create-1", name: "My playlist 1", tags: ["#archive1", "#archive2"] }],
+    });
+    expect(createPlaylist).toHaveBeenCalledWith({
+      name: "My playlist 1",
+      description: "tags: #archive1 #archive2",
+      isPublic: false,
+    });
+    expect(addTracks).toHaveBeenCalledWith("new", ["t1", "t2"]);
+    expect(removeTracks).toHaveBeenCalledWith("post", ["t1"]);
+    expect(removeTracks).toHaveBeenCalledWith("rock", ["t1", "t2"]);
+    expect(result.added).toEqual([{ playlistId: "new", trackIds: ["t1", "t2"] }]);
+  });
+
+  it("creates a playlist with the typed name and the same tagged description as sort", async () => {
+    const { provider } = library();
+    provider.tagging = {
+      ...testTagging,
+      newPlaylist: ({ name, tags }) => ({
+        name,
+        description: text.library.newPlaylistDescription(tags),
+        isPublic: false,
+      }),
+    };
+    const createPlaylist = vi.spyOn(provider, "createPlaylist");
+    await applyCompare({
+      provider,
+      groups: [group],
+      choices: new Map([["ada", "create-1"]]),
+      creates: [{ key: "create-1", name: "My playlist 1", tags: ["#archive1", "#archive2"] }],
+    });
+    expect(createPlaylist).toHaveBeenCalledWith({
+      name: "My playlist 1",
+      description: "Tracks for these genres: #archive1 #archive2",
+      isPublic: false,
+    });
+  });
+
+  it("writes none. in the description when a created playlist has no tags", async () => {
+    const { provider } = library();
+    provider.tagging = {
+      ...testTagging,
+      newPlaylist: ({ name, tags }) => ({
+        name,
+        description: text.library.newPlaylistDescription(tags),
+        isPublic: false,
+      }),
+    };
+    const createPlaylist = vi.spyOn(provider, "createPlaylist");
+    await applyCompare({
+      provider,
+      groups: [group],
+      choices: new Map([["ada", "create-1"]]),
+      creates: [{ key: "create-1", name: "My playlist 1", tags: [] }],
+    });
+    expect(createPlaylist).toHaveBeenCalledWith({
+      name: "My playlist 1",
+      description: "Tracks for these genres: none.",
+      isPublic: false,
+    });
   });
 });

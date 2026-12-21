@@ -1,5 +1,4 @@
-import HomeRounded from "@mui/icons-material/HomeRounded";
-import SettingsRounded from "@mui/icons-material/SettingsRounded";
+import { SymbolIcon } from "./SymbolIcon";
 import MuiAppBar from "@mui/material/AppBar";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
@@ -46,11 +45,11 @@ export function AppBar(props: {
             <nav className="app-nav">
               {props.settingsOpen ? (
                 <IconButton color="inherit" aria-label={text.actions.mainPage} onClick={props.onMainPage}>
-                  <HomeRounded />
+                  <SymbolIcon name="home" />
                 </IconButton>
               ) : (
                 <IconButton color="inherit" aria-label={text.actions.settings} onClick={props.onSettings}>
-                  <SettingsRounded />
+                  <SymbolIcon name="settings" />
                 </IconButton>
               )}
             </nav>

@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import AssignmentReturnRounded from "@mui/icons-material/AssignmentReturnRounded";
-import CheckRounded from "@mui/icons-material/CheckRounded";
-import BlockRounded from "@mui/icons-material/BlockRounded";
-import CompareArrowsRounded from "@mui/icons-material/CompareArrowsRounded";
-import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
-import InfoOutlineRounded from "@mui/icons-material/InfoOutlineRounded";
-import SearchRounded from "@mui/icons-material/SearchRounded";
-import SortRounded from "@mui/icons-material/SortRounded";
-import StorageRounded from "@mui/icons-material/StorageRounded";
+import { SymbolIcon } from "./components/SymbolIcon";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
@@ -30,13 +22,13 @@ import { LibraryQuotaError, type LibraryAccount, type PlaylistSummary } from "..
 import type { ApplyResult } from "../plan/apply";
 import { confirmCount, type Plan } from "../plan/build";
 import { TUTORIAL_KEY } from "../preferences/keys";
-import { applyLocale, readLocale, saveLocale, text, type Locale } from "../text";
+import { accountLineFor, applyLocale, readLocale, saveLocale, text, type Locale } from "../text";
 import { AppBar } from "./components/AppBar";
 import { ChoiceBar } from "./components/ChoiceBar";
 import { BrandIcon } from "./components/Credit";
 import { CompareResultView } from "./components/CompareResult";
 import { CompareView, type CompareFilter } from "./components/CompareView";
-import { DataView } from "./components/DataView";
+import { DataView, type DataEditor } from "./components/DataView";
 import { ExcludedTags } from "./components/ExcludedTags";
 import { HowItWorks } from "./components/HowItWorks";
 import { PlanView, type Filter } from "./components/PlanView";
@@ -44,7 +36,7 @@ import { PlaylistPicker } from "./components/PlaylistPicker";
 import { ProgressBar } from "./components/ProgressBar";
 import { ReloadGenresIcon, ReloadPlaylistsIcon } from "./components/ReloadIcons";
 import { ResultView } from "./components/ResultView";
-import { Settings } from "./components/Settings";
+import { Settings, type SettingsEditor } from "./components/Settings";
 import { WaitFigure } from "./components/WaitFigure";
 
 /** `checking` is the first screen: it stays while the saved sign-in is tried, so Connect does not flash. */
@@ -118,15 +110,24 @@ function Shell({ controller }: { controller: AppController }) {
   const [result, setResult] = useState<ApplyResult | null>(null);
   const [tool, setTool] = useState<Tool>("sort");
   const [toolDir, setToolDir] = useState<"forward" | "back">("forward");
+  const dataEditor = useRef<DataEditor | null>(null);
+  const [dataDirty, setDataDirty] = useState(false);
+  const [dataAdding, setDataAdding] = useState(false);
+  const settingsEditor = useRef<SettingsEditor | null>(null);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const settingsDirtyRef = useRef(false);
+  const pendingSettingsLeave = useRef<(() => void) | null>(null);
+  const settingsHistoryLeave = useRef(false);
+  const settingsAllowLeave = useRef(false);
+  settingsDirtyRef.current = settingsDirty;
   const [compareReview, setCompareReview] = useState<CompareReview | null>(null);
   const [compareResult, setCompareResult] = useState<CompareResult | null>(null);
   const [compareFilter, setCompareFilter] = useState<CompareFilter>("ask");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showHelp, setShowHelp] = useState(false);
-  const [helpKind, setHelpKind] = useState<"sort" | "compare">("sort");
   const [filter, setFilter] = useState<Filter>("ask");
-  const [discardAsk, setDiscardAsk] = useState<"plan" | "compare" | null>(null);
+  const [discardAsk, setDiscardAsk] = useState<"plan" | "compare" | "settings" | null>(null);
   const [progress, setProgress] = useState("");
   const [playlistWait, setPlaylistWait] = useState<"reload-playlists" | "reload-genres" | null>(null);
   const [stopped, setStopped] = useState(() => controller.isStopped());
@@ -176,8 +177,10 @@ function Shell({ controller }: { controller: AppController }) {
         controller.rememberAccount(next);
         setAccount(next);
       }
-      setProgress(text.status.checkingQuota);
-      await controller.checkQuota();
+      if (!controller.needsQuotaCheck || controller.needsQuotaCheck()) {
+        setProgress(text.status.checkingQuota);
+        await controller.checkQuota();
+      }
       setProgress(text.status.loadingPlaylists);
       setPlaylists(await controller.listPlaylists(setProgress, true));
       if (run.current !== id) return;
@@ -216,9 +219,11 @@ function Shell({ controller }: { controller: AppController }) {
         setScreen(controller.setup.isConfigured() ? "connect" : "settings");
         return;
       }
-      setProgress(text.status.checkingQuota);
       try {
-        await controller.checkQuota();
+        if (!controller.needsQuotaCheck || controller.needsQuotaCheck()) {
+          setProgress(text.status.checkingQuota);
+          await controller.checkQuota();
+        }
         if (run.current !== id) return;
         setProgress(text.status.loadingPlaylists);
         setPlaylists(await controller.listPlaylists(setProgress));
@@ -259,11 +264,39 @@ function Shell({ controller }: { controller: AppController }) {
   }, [controller]);
 
   useEffect(() => {
+    if (screen === "settings") return;
+    settingsAllowLeave.current = false;
+    settingsDirtyRef.current = false;
+    setSettingsDirty(false);
+  }, [screen]);
+
+  useEffect(() => {
     function onPop(event: PopStateEvent) {
       if (resettingHistory.current) return;
       const next = historyPlace(event.state);
       if (!next) return;
       const leaving = screenRef.current;
+      if (settingsHistoryLeave.current) {
+        settingsHistoryLeave.current = false;
+        if (next.place.screen === "settings") {
+          history.back();
+          return;
+        }
+      }
+      if (leaving === "settings" && next.place.screen !== "settings" && settingsDirtyRef.current && !settingsAllowLeave.current) {
+        const current = placeOf("settings", false);
+        history.pushState({ genreBox: current, depth: stackRef.current.length - 1 }, "");
+        pendingSettingsLeave.current = () => {
+          settingsEditor.current?.discard();
+          settingsDirtyRef.current = false;
+          setSettingsDirty(false);
+          settingsAllowLeave.current = true;
+          settingsHistoryLeave.current = true;
+          history.back();
+        };
+        setDiscardAsk("settings");
+        return;
+      }
       const alreadyThere = leaving === next.place.screen && helpRef.current === next.place.help;
       if (!alreadyThere) skipHistory.current = true;
       stackRef.current = stackRef.current.slice(0, next.depth + 1);
@@ -346,10 +379,12 @@ function Shell({ controller }: { controller: AppController }) {
   }
 
   async function refreshPlaylists() {
-    setProgress(text.status.checkingQuota);
     setPlaylistWait("reload-playlists");
     try {
-      await controller.checkQuota();
+      if (!controller.needsQuotaCheck || controller.needsQuotaCheck()) {
+        setProgress(text.status.checkingQuota);
+        await controller.checkQuota();
+      }
       setProgress(text.status.loadingPlaylists);
       setPlaylists(await controller.listPlaylists(setProgress, true));
       setError("");
@@ -473,26 +508,31 @@ function Shell({ controller }: { controller: AppController }) {
       ) : null}
       <AppBar
         brand={controller.brand}
-        accountLine={account ? text.account.line(account.providerLabel, account.userLabel) : null}
+        accountLine={account ? accountLineFor(account, controller.brand.name) : null}
         showNav={Boolean(account) && screen !== "connect" && screen !== "checking"}
         settingsOpen={screen === "settings"}
         showSettings={screen === "playlists"}
         onSettings={() => setScreen("settings")}
-        onMainPage={() => setScreen(account ? "playlists" : controller.setup.isConfigured() ? "connect" : "settings")}
+        onMainPage={() => {
+          const go = () => setScreen(account ? "playlists" : controller.setup.isConfigured() ? "connect" : "settings");
+          if (screen === "settings" && settingsDirtyRef.current) {
+            pendingSettingsLeave.current = () => {
+              settingsEditor.current?.discard();
+              settingsDirtyRef.current = false;
+              setSettingsDirty(false);
+              go();
+            };
+            setDiscardAsk("settings");
+            return;
+          }
+          go();
+        }}
       >
         {progress && screen !== "checking" ? <ProgressBar message={progress} onStop={stopWork} /> : null}
       </AppBar>
-      <main className={screen === "connect" || screen === "playlists" || screen === "plan" || screen === "compare-review" || screen === "result" || screen === "compare-result" ? "content has-bottom-nav" : "content"}>
+      <main className={screen === "connect" || screen === "playlists" || screen === "settings" || screen === "plan" || screen === "compare-review" || screen === "result" || screen === "compare-result" ? "content has-bottom-nav" : "content"}>
         {error ? <Alert className="motion-enter" severity={error === text.status.stopped ? "info" : "error"} role="alert">{error}</Alert> : null}
         {notice ? <Alert className="motion-enter" severity="success" role="status">{notice}</Alert> : null}
-        {showHelp ? (
-          <div className="motion-enter">
-            <HowItWorks
-              steps={helpKind === "compare" ? text.compareHowItWorks.steps : text.howItWorks.steps(controller.tagPlace)}
-              onClose={() => { localStorage.setItem(TUTORIAL_KEY, "1"); setShowHelp(false); }}
-            />
-          </div>
-        ) : null}
         <div key={screen} className="screen-stack motion-screen">
         {screen === "connect" && !progress ? (
           <section className="hero">
@@ -520,8 +560,7 @@ function Shell({ controller }: { controller: AppController }) {
               setCompareResult(controller.lastCompareResult());
               setPlaylists(await controller.listPlaylists());
             }}
-            onDisconnect={() => void controller.disconnect().then(() => {
-              setAccount(null);
+            onCleared={() => {
               setPlaylists([]);
               setSourceId("");
               setPlan(null);
@@ -529,25 +568,54 @@ function Shell({ controller }: { controller: AppController }) {
               setCompareReview(null);
               setCompareResult(null);
               setError("");
-              const root = placeOf("connect", false);
-              const depth = historyPlace(history.state)?.depth ?? 0;
-              stackRef.current = [root];
-              skipHistory.current = true;
-              setScreen("connect");
-              const settle = () => history.replaceState({ genreBox: root, depth: 0 }, "");
-              if (depth > 0) {
-                resettingHistory.current = true;
-                const onRoot = () => {
-                  window.removeEventListener("popstate", onRoot);
-                  resettingHistory.current = false;
+              setNotice("");
+              setScreen("playlists");
+            }}
+            onEditorChange={(editor) => {
+              settingsEditor.current = editor;
+              if (!settingsAllowLeave.current) setSettingsDirty(editor.dirty);
+            }}
+            onDisconnect={() => {
+              const leave = () => void controller.disconnect().then(() => {
+                setAccount(null);
+                setPlaylists([]);
+                setSourceId("");
+                setPlan(null);
+                setResult(null);
+                setCompareReview(null);
+                setCompareResult(null);
+                setError("");
+                const root = placeOf("connect", false);
+                const depth = historyPlace(history.state)?.depth ?? 0;
+                stackRef.current = [root];
+                skipHistory.current = true;
+                setScreen("connect");
+                const settle = () => history.replaceState({ genreBox: root, depth: 0 }, "");
+                if (depth > 0) {
+                  resettingHistory.current = true;
+                  const onRoot = () => {
+                    window.removeEventListener("popstate", onRoot);
+                    resettingHistory.current = false;
+                    settle();
+                  };
+                  window.addEventListener("popstate", onRoot);
+                  history.go(-depth);
+                } else {
                   settle();
+                }
+              });
+              if (settingsDirtyRef.current) {
+                pendingSettingsLeave.current = () => {
+                  settingsEditor.current?.discard();
+                  settingsDirtyRef.current = false;
+                  setSettingsDirty(false);
+                  leave();
                 };
-                window.addEventListener("popstate", onRoot);
-                history.go(-depth);
-              } else {
-                settle();
+                setDiscardAsk("settings");
+                return;
               }
-            })}
+              leave();
+            }}
           />
         ) : null}
         {screen === "playlists" && !progress ? (
@@ -558,14 +626,26 @@ function Shell({ controller }: { controller: AppController }) {
             onChange={(value) => {
               setToolDir(TOOLS.indexOf(value) > TOOLS.indexOf(tool) ? "forward" : "back");
               setTool(value);
+              if (value !== "data") {
+                setDataAdding(false);
+                setDataDirty(false);
+              }
             }}
             options={[
-              { value: "sort", label: text.tools.sort, icon: <SortRounded fontSize="small" /> },
-              { value: "compare", label: text.tools.compare, icon: <CompareArrowsRounded fontSize="small" /> },
-              { value: "excluded", label: text.tools.excluded, icon: <BlockRounded fontSize="small" /> },
-              { value: "data", label: text.tools.data, icon: <StorageRounded fontSize="small" /> },
+              { value: "sort", label: text.tools.sort, icon: <SymbolIcon name="sort" fontSize="small" /> },
+              { value: "compare", label: text.tools.compare, icon: <SymbolIcon name="compare_arrows" fontSize="small" /> },
+              { value: "excluded", label: text.tools.excluded, icon: <SymbolIcon name="block" fontSize="small" /> },
+              { value: "data", label: text.tools.data, icon: <SymbolIcon name="storage" fontSize="small" /> },
             ]}
           />
+        ) : null}
+        {screen === "playlists" && !progress && showHelp && (tool === "sort" || tool === "compare") ? (
+          <div className="motion-enter">
+            <HowItWorks
+              steps={tool === "compare" ? text.compareHowItWorks.steps : text.howItWorks.steps(controller.tagPlace)}
+              onClose={() => { localStorage.setItem(TUTORIAL_KEY, "1"); setShowHelp(false); }}
+            />
+          </div>
         ) : null}
         {screen === "playlists" && !progress ? (
           <div key={tool} className={toolDir === "forward" ? "motion-peer is-forward" : "motion-peer is-back"}>
@@ -584,7 +664,7 @@ function Shell({ controller }: { controller: AppController }) {
                 <Typography variant="h5" component="h2">{text.playlists.sourceLabel}</Typography>
                 <Typography variant="body2" color="text.secondary">{text.playlists.sourceHint}</Typography>
               </div>
-              <Button className="help-action" variant="outlined" startIcon={<InfoOutlineRounded />} disabled={quotaReached} onClick={() => { setHelpKind("sort"); setShowHelp(true); }}>{text.actions.howItWorks}</Button>
+              <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} disabled={quotaReached} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
             </div>
           </PlaylistPicker>
         ) : null}
@@ -597,14 +677,23 @@ function Shell({ controller }: { controller: AppController }) {
                   <Typography variant="h5" component="h2">{text.compare.title}</Typography>
                   <Typography variant="body2" color="text.secondary">{text.compare.hint}</Typography>
                 </div>
-                <Button className="help-action" variant="outlined" startIcon={<InfoOutlineRounded />} disabled={quotaReached} onClick={() => { setHelpKind("compare"); setShowHelp(true); }}>{text.actions.howItWorks}</Button>
+                <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} disabled={quotaReached} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
               </div>
             </fieldset>
             </CardContent>
           </Card>
         ) : null}
         {tool === "excluded" ? <ExcludedTags /> : null}
-        {tool === "data" ? <DataView controller={controller} /> : null}
+        {tool === "data" ? (
+          <DataView
+            controller={controller}
+            onEditorChange={(editor) => {
+              dataEditor.current = editor;
+              setDataDirty(editor.dirty);
+              setDataAdding(editor.adding);
+            }}
+          />
+        ) : null}
           </div>
         ) : null}
         {screen === "plan" && plan && !progress ? (
@@ -615,6 +704,8 @@ function Shell({ controller }: { controller: AppController }) {
             onFilter={setFilter}
             onSaveRow={async (rowKey, tags, scope) => setPlan(await controller.saveRow(rowKey, tags, scope))}
             onRename={async (key, name) => setPlan(await controller.renameCreate(key, name))}
+            onAskAgain={async (rowKey) => setPlan(await controller.askAgain(rowKey))}
+            onRemoveCreate={async (key) => setPlan(await controller.removeCreate(key))}
             busy={Boolean(progress)}
           />
         ) : null}
@@ -625,6 +716,22 @@ function Shell({ controller }: { controller: AppController }) {
             filter={compareFilter}
             onFilter={setCompareFilter}
             onChoose={(artistId, choice) => setCompareReview(controller.chooseArtist(artistId, choice))}
+            onCreate={(artistId, playlist) => {
+              const review = controller.createComparePlaylist(artistId, playlist);
+              if (!review) return false;
+              setCompareReview(review);
+              return true;
+            }}
+            onUpdateCreate={(key, playlist) => {
+              const review = controller.updateComparePlaylist(key, playlist);
+              if (!review) return false;
+              setCompareReview(review);
+              return true;
+            }}
+            onRemoveCreate={(key) => {
+              const review = controller.removeComparePlaylist(key);
+              if (review) setCompareReview(review);
+            }}
             busy={Boolean(progress)}
           />
         ) : null}
@@ -668,42 +775,71 @@ function Shell({ controller }: { controller: AppController }) {
             </div>
           </Paper>
         ) : null}
+        {screen === "settings" ? (
+          <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.settings.actionsLabel}>
+            <div className="bottom-nav-inner is-row">
+              <Button
+                className="nav-primary"
+                variant="contained"
+                size="large"
+                startIcon={<SymbolIcon name="check" />}
+                disabled={!settingsDirty}
+                onClick={() => settingsEditor.current?.save()}
+              >
+                {text.actions.save}
+              </Button>
+            </div>
+          </Paper>
+        ) : null}
         {screen === "playlists" ? (
           <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.playlists.actionsLabel}>
             <div className="bottom-nav-inner is-row">
               {!progress ? (
-                <>
+                dataAdding ? (
                   <Button
                     className="nav-compact"
                     variant="outlined"
                     size="large"
-                    startIcon={<ReloadPlaylistsIcon />}
-                    aria-label={stopped || playlists.length === 0 ? text.actions.loadPlaylists : text.actions.reloadPlaylists}
-                    disabled={quotaReached}
-                    onClick={() => void loadPlaylists()}
+                    startIcon={<SymbolIcon name="delete" />}
+                    aria-label={text.actions.discard}
+                    onClick={() => dataEditor.current?.discard()}
                   >
-                    <span className="nav-label">{stopped || playlists.length === 0 ? text.actions.loadPlaylists : text.actions.reloadPlaylists}</span>
+                    <span className="nav-label">{text.actions.discard}</span>
                   </Button>
-                  <Button
-                    className="nav-compact"
-                    variant="outlined"
-                    size="large"
-                    startIcon={<ReloadGenresIcon />}
-                    aria-label={text.actions.reloadGenres}
-                    disabled={quotaReached || playlists.length === 0}
-                    onClick={() => void reloadSavedGenres()}
-                  >
-                    <span className="nav-label">{text.actions.reloadGenres}</span>
-                  </Button>
-                </>
+                ) : (
+                  <>
+                    <Button
+                      className="nav-compact"
+                      variant="outlined"
+                      size="large"
+                      startIcon={<ReloadPlaylistsIcon />}
+                      aria-label={stopped || playlists.length === 0 ? text.actions.loadPlaylists : text.actions.reloadPlaylists}
+                      disabled={quotaReached}
+                      onClick={() => void loadPlaylists()}
+                    >
+                      <span className="nav-label">{stopped || playlists.length === 0 ? text.actions.loadPlaylists : text.actions.reloadPlaylists}</span>
+                    </Button>
+                    <Button
+                      className="nav-compact"
+                      variant="outlined"
+                      size="large"
+                      startIcon={<ReloadGenresIcon />}
+                      aria-label={text.actions.reloadGenres}
+                      disabled={quotaReached || playlists.length === 0}
+                      onClick={() => void reloadSavedGenres()}
+                    >
+                      <span className="nav-label">{text.actions.reloadGenres}</span>
+                    </Button>
+                  </>
+                )
               ) : null}
               {tool === "sort" && plan ? (
-                <Button className="nav-compact" variant="outlined" size="large" startIcon={<AssignmentReturnRounded />} aria-label={text.actions.resumePlan} disabled={quotaReached} onClick={() => setScreen("plan")}>
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumePlan} disabled={quotaReached} onClick={() => setScreen("plan")}>
                   <span className="nav-label">{text.actions.resumePlan}</span>
                 </Button>
               ) : null}
               {tool === "compare" && compareReview ? (
-                <Button className="nav-compact" variant="outlined" size="large" startIcon={<AssignmentReturnRounded />} aria-label={text.actions.resumeCompare} disabled={quotaReached} onClick={() => setScreen("compare-review")}>
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumeCompare} disabled={quotaReached} onClick={() => setScreen("compare-review")}>
                   <span className="nav-label">{text.actions.resumeCompare}</span>
                 </Button>
               ) : null}
@@ -712,11 +848,23 @@ function Shell({ controller }: { controller: AppController }) {
                   className="nav-primary"
                   variant="contained"
                   size="large"
-                  startIcon={tool === "sort" ? <SearchRounded /> : <CompareArrowsRounded />}
+                  startIcon={tool === "sort" ? <SymbolIcon name="sort" /> : <SymbolIcon name="compare_arrows" />}
                   disabled={quotaReached || Boolean(progress) || (tool === "sort" && !sourceId)}
                   onClick={tool === "sort" ? startScan : startCompare}
                 >
                   {tool === "sort" ? text.actions.scan : text.actions.compare}
+                </Button>
+              ) : null}
+              {tool === "data" ? (
+                <Button
+                  className="nav-primary"
+                  variant="contained"
+                  size="large"
+                  startIcon={<SymbolIcon name="check" />}
+                  disabled={!dataDirty || Boolean(progress)}
+                  onClick={() => void dataEditor.current?.save()}
+                >
+                  {text.actions.save}
                 </Button>
               ) : null}
             </div>
@@ -729,7 +877,7 @@ function Shell({ controller }: { controller: AppController }) {
                 className="nav-compact"
                 variant="outlined"
                 size="large"
-                startIcon={<DeleteOutlineRounded />}
+                startIcon={<SymbolIcon name="delete" />}
                 aria-label={text.actions.discardPlan}
                 disabled={Boolean(progress)}
                 onClick={() => setDiscardAsk("plan")}
@@ -740,7 +888,7 @@ function Shell({ controller }: { controller: AppController }) {
                 className="nav-primary"
                 variant="contained"
                 size="large"
-                startIcon={<CheckRounded />}
+                startIcon={<SymbolIcon name="check" />}
                 disabled={Boolean(progress) || plan.rows.some((row) => row.state !== "skipped" && row.tags.length === 0) || confirmCount(plan) === 0}
                 onClick={() => void confirmPlan()}
               >
@@ -756,7 +904,7 @@ function Shell({ controller }: { controller: AppController }) {
                 className="nav-compact"
                 variant="outlined"
                 size="large"
-                startIcon={<DeleteOutlineRounded />}
+                startIcon={<SymbolIcon name="delete" />}
                 aria-label={text.actions.discardCompare}
                 disabled={Boolean(progress)}
                 onClick={() => setDiscardAsk("compare")}
@@ -767,7 +915,7 @@ function Shell({ controller }: { controller: AppController }) {
                 className="nav-primary"
                 variant="contained"
                 size="large"
-                startIcon={<CheckRounded />}
+                startIcon={<SymbolIcon name="check" />}
                 disabled={Boolean(progress) || compareReview.groups.every((group) => {
                   const choice = compareReview.choices[group.artistId];
                   return !choice || choice === "skip";
@@ -814,15 +962,26 @@ function Shell({ controller }: { controller: AppController }) {
       </main>
       <Dialog
         open={discardAsk !== null}
-        onClose={() => setDiscardAsk(null)}
+        onClose={() => {
+          pendingSettingsLeave.current = null;
+          setDiscardAsk(null);
+        }}
         aria-labelledby="discard-ask"
         slotProps={{ paper: { className: "leave-dialog" } }}
       >
         <DialogContent>
-          <Typography id="discard-ask">{text.actions.leaveWithoutSaving}</Typography>
+          <Typography id="discard-ask">{discardAsk === "settings" ? text.actions.leaveSettingsWithoutSaving : text.actions.leaveWithoutSaving}</Typography>
         </DialogContent>
         <DialogActions>
-          <Button variant="outlined" onClick={() => setDiscardAsk(null)}>{text.actions.stay}</Button>
+          <Button
+            variant="outlined"
+            onClick={() => {
+              pendingSettingsLeave.current = null;
+              setDiscardAsk(null);
+            }}
+          >
+            {text.actions.stay}
+          </Button>
           <Button
             variant="contained"
             onClick={() => {
@@ -839,6 +998,10 @@ function Shell({ controller }: { controller: AppController }) {
                   setCompareResult(null);
                   setScreen("playlists");
                 });
+              } else if (kind === "settings") {
+                const leave = pendingSettingsLeave.current;
+                pendingSettingsLeave.current = null;
+                leave?.();
               }
             }}
           >

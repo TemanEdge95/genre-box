@@ -1,7 +1,4 @@
-import AddRounded from "@mui/icons-material/AddRounded";
-import CheckRounded from "@mui/icons-material/CheckRounded";
-import ReportProblemRounded from "@mui/icons-material/ReportProblemRounded";
-import PlaylistAddRounded from "@mui/icons-material/PlaylistAddRounded";
+import { SymbolIcon } from "./SymbolIcon";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -39,10 +36,10 @@ export function ResultView(props: {
       <CardContent>
         <Typography variant="h5" component="h2">{text.result.title}</Typography>
         <Box className="stats">
-          <Stat value={result.created.length} label={text.result.created} icon={<PlaylistAddRounded aria-hidden="true" />} />
-          <Stat value={sum(result.added)} label={text.result.added} icon={<AddRounded aria-hidden="true" />} />
-          <Stat value={sum(result.alreadyPresent)} label={text.result.alreadyPresent} icon={<CheckRounded aria-hidden="true" />} />
-          <Stat value={result.failed.length} label={text.result.failed} icon={<ReportProblemRounded aria-hidden="true" />} failed />
+          <Stat value={result.created.length} label={text.result.created} icon={<SymbolIcon name="playlist_add" aria-hidden="true" />} />
+          <Stat value={sum(result.added)} label={text.result.added} icon={<SymbolIcon name="add" aria-hidden="true" />} />
+          <Stat value={sum(result.alreadyPresent)} label={text.result.alreadyPresent} icon={<SymbolIcon name="check" aria-hidden="true" />} />
+          <Stat value={result.failed.length} label={text.result.failed} icon={<SymbolIcon name="warning" aria-hidden="true" />} failed />
         </Box>
         {result.failed.map((failure, index) => (
           <Alert key={index} severity="error">

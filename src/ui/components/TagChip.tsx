@@ -1,4 +1,4 @@
-import CloseRounded from "@mui/icons-material/CloseRounded";
+import { SymbolIcon } from "./SymbolIcon";
 import Chip from "@mui/material/Chip";
 
 export function TagChip(props: {
@@ -28,7 +28,7 @@ export function TagChip(props: {
         color="primary"
         disabled={props.disabled}
         aria-label={props.removeLabel}
-        deleteIcon={<CloseRounded />}
+        deleteIcon={<SymbolIcon name="close" />}
         onClick={props.onRemove}
         onDelete={props.onRemove}
       />

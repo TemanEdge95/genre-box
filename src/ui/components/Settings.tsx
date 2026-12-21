@@ -1,20 +1,34 @@
-import { useRef, useState } from "react";
-import CheckRounded from "@mui/icons-material/CheckRounded";
+import { useEffect, useRef, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
 import Chip from "@mui/material/Chip";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import FormControl from "@mui/material/FormControl";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import MenuItem from "@mui/material/MenuItem";
+import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { ExpandMoreSymbol } from "./SymbolIcon";
+import { SymbolSwitch } from "./SymbolSwitch";
 import type { AppController } from "../../app/controller";
 import { APP_VERSION } from "../../app/version";
 import type { LibraryAccount } from "../../library/types";
-import { LOCALE_NAMES, LOCALES, text, type Locale } from "../../text";
+import { LOCALES, accountLineFor, text, type Locale } from "../../text";
 import { BrandIcon } from "./Credit";
 import { LocaleMark } from "./LocaleMark";
+
+export interface SettingsEditor {
+  dirty: boolean;
+  save: () => void;
+  discard: () => void;
+}
 
 export function Settings({
   controller,
@@ -23,6 +37,8 @@ export function Settings({
   onLocale,
   onDisconnect,
   onImported,
+  onCleared,
+  onEditorChange,
 }: {
   controller: AppController;
   account: LibraryAccount | null;
@@ -31,6 +47,9 @@ export function Settings({
   onDisconnect: () => void;
   /** Reloads the open sort, compare, and playlist list after a file is brought in. */
   onImported?: () => Promise<void>;
+  /** Leaves the playlist list empty after saved data is cleared, so the user can load again. */
+  onCleared?: () => void | Promise<void>;
+  onEditorChange?: (editor: SettingsEditor) => void;
 }) {
   const { setup, genreSetups } = controller;
   const sections = [setup, ...genreSetups];
@@ -41,13 +60,29 @@ export function Settings({
   );
   const [unlocked, setUnlocked] = useState<Record<string, boolean>>({});
   const [message, setMessage] = useState("");
+  const [lightLoads, setLightLoads] = useState(() => controller.lightLoads?.() ?? true);
+  const [clearAsk, setClearAsk] = useState(false);
+  const dirty = sections.some((section) =>
+    section.fields.some((field) => (values[keyOf(section, field.id)] ?? "") !== section.getValue(field.id)),
+  );
+  function readValues() {
+    return Object.fromEntries(sections.flatMap((section) => section.fields.map((field) => [keyOf(section, field.id), section.getValue(field.id)])));
+  }
   function save() {
     for (const section of sections) {
       for (const field of section.fields) section.setValue(field.id, values[keyOf(section, field.id)] ?? "");
     }
+    setValues(readValues());
     setUnlocked({});
     setMessage(text.settings.saved);
   }
+  function discard() {
+    setValues(readValues());
+    setUnlocked({});
+  }
+  useEffect(() => {
+    onEditorChange?.({ dirty, save, discard });
+  });
   function exportMemory() {
     void controller.exportMemory().then((file) => {
       const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
@@ -62,15 +97,21 @@ export function Settings({
     void file.text().then(async (contents) => {
       try {
         await controller.importMemory(JSON.parse(contents));
-        setValues(
-          Object.fromEntries(sections.flatMap((section) => section.fields.map((field) => [keyOf(section, field.id), section.getValue(field.id)]))),
-        );
+        setValues(readValues());
         setUnlocked({});
         await onImported?.();
+        setLightLoads(controller.lightLoads?.() ?? true);
         setMessage(text.settings.memoryReplaced);
       } catch (reason) {
         setMessage(reason instanceof Error ? reason.message : text.errors.notMemoryFile);
       }
+    });
+  }
+  function clearSavedData() {
+    setClearAsk(false);
+    void controller.clearSavedData?.().then(async () => {
+      await onCleared?.();
+      setMessage(text.settings.dataCleared);
     });
   }
   return (
@@ -84,7 +125,7 @@ export function Settings({
               <Box className="account-block">
                 <Chip
                   icon={<BrandIcon brand={controller.brand} size={18} />}
-                  label={text.account.line(account.providerLabel, account.userLabel)}
+                  label={accountLineFor(account, controller.brand.name)}
                   variant="outlined"
                 />
                 <Button variant="outlined" onClick={onDisconnect}>{text.actions.disconnect}</Button>
@@ -99,37 +140,30 @@ export function Settings({
         <CardContent>
           <Box component="section" aria-labelledby="settings-locale">
             <Typography variant="h6" component="h3" id="settings-locale">{text.settings.locale}</Typography>
-            <ul className="list locale-list" role="listbox" aria-label={text.settings.locale}>
-              {LOCALES.map((item) => {
-                const choose = () => onLocale(item);
-                return (
-                  <li
-                    key={item}
-                    className="list-item"
-                    role="option"
-                    aria-selected={item === locale}
-                    tabIndex={0}
-                    onClick={choose}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        choose();
-                      }
-                    }}
-                  >
-                    <LocaleMark locale={item} />
-                    <span className="list-main">
-                      <span className="list-title">{LOCALE_NAMES[item]}</span>
+            <FormControl fullWidth className="locale-select">
+              <Select
+                labelId="settings-locale"
+                value={locale}
+                IconComponent={ExpandMoreSymbol}
+                MenuProps={{ slotProps: { paper: { className: "locale-menu" } } }}
+                renderValue={(value) => (
+                  <span className="locale-select-value">
+                    <LocaleMark locale={value} />
+                    {text.locales[value]}
+                  </span>
+                )}
+                onChange={(event) => onLocale(event.target.value)}
+              >
+                {LOCALES.map((item) => (
+                  <MenuItem key={item} value={item}>
+                    <span className="locale-select-value">
+                      <LocaleMark locale={item} />
+                      {text.locales[item]}
                     </span>
-                    {item === locale ? (
-                      <span className="list-check" aria-hidden="true">
-                        <CheckRounded />
-                      </span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
           </Box>
         </CardContent>
       </Card>
@@ -180,11 +214,35 @@ export function Settings({
       </Card>
       <Card>
         <CardContent>
+          <Box component="section" className="settings-memory" aria-labelledby="settings-loading">
+            <Typography variant="h6" component="h3" id="settings-loading">{text.settings.loading}</Typography>
+            <FormControlLabel
+              control={
+                <SymbolSwitch
+                  checked={lightLoads}
+                  onChange={(_, checked) => {
+                    controller.setLightLoads?.(checked);
+                    setLightLoads(checked);
+                  }}
+                />
+              }
+              label={text.settings.lightLoads}
+            />
+            <Typography variant="body2" color="text.secondary">
+              {lightLoads ? text.settings.lightLoadsOn : text.settings.lightLoadsOff}
+            </Typography>
+            <Box className="actions">
+              <Button variant="outlined" onClick={() => setClearAsk(true)}>{text.settings.clearData}</Button>
+            </Box>
+          </Box>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent>
           <Box component="section" className="settings-memory" aria-labelledby="settings-memory">
             <Typography variant="h6" component="h3" id="settings-memory">{text.settings.memory}</Typography>
             <Typography variant="body2" color="text.secondary">{text.settings.memoryHint}</Typography>
             <Box className="actions">
-              <Button variant="contained" onClick={save}>{text.actions.save}</Button>
               <Button variant="outlined" onClick={exportMemory}>{text.actions.exportMemory}</Button>
               <Button variant="outlined" onClick={() => fileInput.current?.click()}>{text.actions.importMemory}</Button>
               <input
@@ -211,6 +269,20 @@ export function Settings({
           </Box>
         </CardContent>
       </Card>
+      <Dialog
+        open={clearAsk}
+        onClose={() => setClearAsk(false)}
+        aria-labelledby="clear-ask"
+        slotProps={{ paper: { className: "leave-dialog" } }}
+      >
+        <DialogContent>
+          <Typography id="clear-ask">{text.settings.confirmClear}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="outlined" onClick={() => setClearAsk(false)}>{text.settings.keepData}</Button>
+          <Button variant="contained" onClick={clearSavedData}>{text.settings.clearData}</Button>
+        </DialogActions>
+      </Dialog>
     </div>
   );
 }

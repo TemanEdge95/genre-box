@@ -3,18 +3,19 @@ import { LibraryQuotaError, type LibraryAccount, type LibraryBrand, type Library
 import type { MemoryFile, TagMemory } from "../memory/types";
 import { parseMemoryFile } from "../memory/transfer";
 import { confirmCompare, movesFor, readCompared, retryCompare, type CompareResult } from "../compare/apply";
-import { playlistsToCompare, type ArtistChoice, type CompareGroup, type CompareReview } from "../compare/find";
+import { playlistsToCompare, samePlaylistName, type ArtistChoice, type CompareCreate, type CompareGroup, type CompareReview } from "../compare/find";
 import { confirmAndApply, retryFailed, type ApplyResult } from "../plan/apply";
 import { buildPlan, decisionsFromPlan, rowsCovered, type Plan } from "../plan/build";
 import { reloadGenres } from "./reload-genres";
 import { scanPlaylist, type ScanContext } from "./scan";
 import { readExcludedTags } from "../compare/excluded";
-import { userPlaylists } from "../library/userPlaylists";
-import { COMPARE_KEY, DRAFT_KEY, PLAYLIST_CACHE_KEY } from "../preferences/keys";
+import { COMPARE_KEY, DRAFT_KEY, EXCLUDED_KEY, LEGACY_EXCLUDED_KEY, LIGHT_LOADS_KEY, PLAYLIST_CACHE_KEY, PLAYLIST_ITEMS_KEY } from "../preferences/keys";
+import { cachedLibrary, itemsByPlaylist } from "./cached-library";
+import { dropChangedPlaylistItems, forgetPlaylistItems, readPlaylistCache, writePlaylistCache } from "./playlist-cache";
 import { readSavedWork, writeSavedWork, type SetupSection } from "../preferences/work";
 import { text } from "../text";
 import { mainArtistOf, type ChoiceScope } from "../tags/resolve";
-import { uniqueTags, type Tag } from "../tags/normalize";
+import { normalizeTag, uniqueTags, type Tag } from "../tags/normalize";
 
 export interface AppController {
   /** What the library needs from the user before it can connect. */
@@ -45,12 +46,26 @@ export interface AppController {
   reloadGenres(playlists: readonly PlaylistSummary[], onProgress?: (message: string) => void): Promise<{ artists: number; lookupFailed: number }>;
   exportMemory(): Promise<MemoryFile>;
   importMemory(value: unknown): Promise<void>;
+  /** Replaces the remembered genre tags of these artists. Playlist tags stay as they are. */
+  saveArtistGenres(changes: ReadonlyArray<{ artistId: string; tags: readonly Tag[] }>): Promise<void>;
+  /**
+   * Remembers a new artist and their genre tags.
+   * Returns false when the name is empty or an artist with that name is already saved.
+   */
+  addArtist(artist: { name: string; tags: readonly Tag[] }): Promise<boolean>;
   loadDraft(): Promise<Plan | null>;
   discardDraft(): Promise<void>;
   scan(sourcePlaylistId: string, onProgress?: (message: string) => void): Promise<Plan>;
   /** Saves the tags of one row. With the default scope `artist`, every track in the plan by the same artists gets them. */
   saveRow(rowKey: string, tags: string[], scope?: ChoiceScope): Promise<Plan>;
+  /** Puts a skipped row back to ask. */
+  askAgain(rowKey: string): Promise<Plan>;
   renameCreate(key: string, name: string): Promise<Plan>;
+  /**
+   * Drops a playlist this plan would create.
+   * Tracks that only had its genres return to ask.
+   */
+  removeCreate(key: string): Promise<Plan>;
   confirm(onProgress?: (message: string) => void): Promise<ApplyResult>;
   retry(onProgress?: (message: string) => void): Promise<ApplyResult>;
   loadCompare(): Promise<CompareReview | null>;
@@ -58,6 +73,21 @@ export interface AppController {
   compare(excluded: readonly Tag[], onProgress?: (message: string) => void): Promise<CompareReview>;
   /** `null` puts the artist back to asking. */
   chooseArtist(artistId: string, choice: ArtistChoice | null): CompareReview;
+  /**
+   * Adds a playlist to create for this compare, or merges tags into one that already has this name.
+   * Returns false when the name is empty or an existing library playlist already has it.
+   */
+  createComparePlaylist(artistId: string, playlist: { name: string; tags: readonly Tag[] }): CompareReview | false;
+  /**
+   * Changes the name or tags of a playlist this compare will create.
+   * Returns false when the name is empty, the playlist is missing, or another playlist already has that name.
+   */
+  updateComparePlaylist(key: string, playlist: { name: string; tags: readonly Tag[] }): CompareReview | false;
+  /**
+   * Drops a playlist this compare would create.
+   * Artists who were going into it return to ask, skipped, or ready, matching the choice they had before.
+   */
+  removeComparePlaylist(key: string): CompareReview | false;
   confirmCompare(onProgress?: (message: string) => void): Promise<CompareResult>;
   retryCompare(onProgress?: (message: string) => void): Promise<CompareResult>;
   lastCompareResult(): CompareResult | null;
@@ -67,6 +97,12 @@ export interface AppController {
   rememberAccount(account: LibraryAccount): void;
   savedAccount(): LibraryAccount | null;
   lastResult(): ApplyResult | null;
+  lightLoads(): boolean;
+  setLightLoads(on: boolean): void;
+  /** False when light loads can open from saved playlists without a separate quota request. */
+  needsQuotaCheck(): boolean;
+  /** Forgets saved playlists, tracks, genres, and unfinished work. Sign-in and settings stay. */
+  clearSavedData(): Promise<void>;
 }
 
 const QUOTA_BLOCK_KEY = "genre-box.quota-blocked-at";
@@ -75,25 +111,6 @@ const QUOTA_RETRY_EXACT_KEY = "genre-box.quota-retry-exact";
 /** Used when the library hides the real reset time. This quota usually lasts up to a day. */
 const QUOTA_ASSUMED_WINDOW_MS = 24 * 60 * 60 * 1000;
 const QUOTA_KEYS = [QUOTA_BLOCK_KEY, QUOTA_RETRY_KEY, QUOTA_RETRY_EXACT_KEY];
-
-function readPlaylistCache(storage: Storage): PlaylistSummary[] | null {
-  try {
-    const value = JSON.parse(storage.getItem(PLAYLIST_CACHE_KEY) ?? "null") as unknown;
-    if (!Array.isArray(value) || value.length === 0) return null;
-    const kept = userPlaylists(value as PlaylistSummary[]);
-    return kept.length > 0 ? kept : null;
-  } catch {
-    return null;
-  }
-}
-
-function writePlaylistCache(storage: Storage, playlists: PlaylistSummary[]): void {
-  try {
-    storage.setItem(PLAYLIST_CACHE_KEY, JSON.stringify(playlists));
-  } catch {
-    // The cache is only a convenience.
-  }
-}
 
 interface Draft {
   plan: Plan;
@@ -120,6 +137,11 @@ export function createController(input: {
   };
 }): AppController {
   const { library, genres, memory, tutorialStorage } = input;
+  const reads = cachedLibrary(library, tutorialStorage, () => lightLoads());
+
+  function lightLoads(): boolean {
+    return tutorialStorage.getItem(LIGHT_LOADS_KEY) !== "0";
+  }
 
   function begin(onProgress?: (message: string) => void) {
     input.activity?.start();
@@ -130,7 +152,12 @@ export function createController(input: {
   let compareItems = new Map<string, LibraryItem[]>();
 
   function reviewOf(current: CompareDraft): CompareReview {
-    return { groups: current.groups, choices: current.choices };
+    return {
+      groups: current.groups,
+      choices: current.choices,
+      creates: current.creates ?? [],
+      playlistNames: current.playlistNames ?? current.playlists.map((playlist) => playlist.name),
+    };
   }
 
   function rememberCompare(current: CompareDraft | null) {
@@ -139,14 +166,56 @@ export function createController(input: {
     else tutorialStorage.removeItem(COMPARE_KEY);
   }
 
-  function keptChoices(previous: CompareDraft["choices"], groups: readonly CompareGroup[]): CompareDraft["choices"] {
+  function keptChoices(
+    previous: CompareDraft["choices"],
+    groups: readonly CompareGroup[],
+    creates: readonly CompareCreate[],
+  ): CompareDraft["choices"] {
     const next: CompareDraft["choices"] = {};
     for (const group of groups) {
       const choice = previous[group.artistId];
       if (choice === "skip") next[group.artistId] = "skip";
-      else if (choice && group.sides.some((side) => side.playlistId === choice)) next[group.artistId] = choice;
+      else if (choice && (group.sides.some((side) => side.playlistId === choice) || creates.some((create) => create.key === choice))) {
+        next[group.artistId] = choice;
+      }
     }
     return next;
+  }
+
+  function createKeys(creates: readonly CompareCreate[] | undefined): Set<string> {
+    return new Set((creates ?? []).map((create) => create.key));
+  }
+
+  function rememberPrior(
+    draft: CompareDraft,
+    artistId: string,
+    next: ArtistChoice | null,
+    creates: readonly CompareCreate[] = draft.creates ?? [],
+  ): NonNullable<CompareDraft["priorChoices"]> {
+    const priors = { ...(draft.priorChoices ?? {}) };
+    const keys = createKeys(creates);
+    const current = draft.choices[artistId];
+    if (next && keys.has(next)) {
+      if (current !== next) {
+        priors[artistId] = current && keys.has(current) ? (priors[artistId] ?? null) : (current ?? null);
+      }
+    } else {
+      delete priors[artistId];
+    }
+    return priors;
+  }
+
+  function restoredChoice(
+    draft: CompareDraft,
+    artistId: string,
+    creates: readonly CompareCreate[],
+  ): ArtistChoice | undefined {
+    const prior = draft.priorChoices?.[artistId];
+    if (prior == null) return undefined;
+    if (prior === "skip") return "skip";
+    const group = draft.groups.find((entry) => entry.artistId === artistId);
+    if (group?.sides.some((side) => side.playlistId === prior) || creates.some((create) => create.key === prior)) return prior;
+    return undefined;
   }
 
   function quotaBlockedAt(): number | null {
@@ -239,18 +308,22 @@ export function createController(input: {
     for (const group of current.groups) {
       const keep = current.choices[group.artistId];
       if (!keep || keep === "skip") continue;
-      const moves = movesFor(group, keep);
+      const created = (current.creates ?? []).find((entry) => entry.key === keep);
+      const known = new Set(group.sides.map((side) => side.playlistId));
+      const destinationId = created ? result.added.find((move) => !known.has(move.playlistId))?.playlistId : keep;
+      const moves = movesFor(group, destinationId ?? keep);
       if (moves.add.some((move) => moveFailed(result, "add", move))) continue;
       if (moves.remove.some((move) => moveFailed(result, "remove", move))) continue;
-      const destination = byId.get(keep);
-      if (!destination) continue;
+      const destination = destinationId ? byId.get(destinationId) : undefined;
+      const destinationTags = created?.tags ?? (destination ? tagsOf(destination) : null);
+      if (!destinationTags) continue;
       const previous = await memory.getArtistSource(library.id, group.artistId);
       const keptExcluded = (previous?.playlistTags ?? []).filter((tag) => excluded.has(tag));
       await memory.saveArtistSource({
         providerId: library.id,
         artistId: group.artistId,
         artistName: group.artistName,
-        playlistTags: uniqueTags([...tagsOf(destination), ...keptExcluded]),
+        playlistTags: uniqueTags([...destinationTags, ...keptExcluded]),
         sourceTags: previous?.sourceTags ?? [],
         updatedAt: now,
       });
@@ -337,7 +410,7 @@ export function createController(input: {
       draft = null;
       compareDraft = null;
       compareItems = new Map();
-      for (const key of [DRAFT_KEY, COMPARE_KEY, PLAYLIST_CACHE_KEY, ...QUOTA_KEYS]) tutorialStorage.removeItem(key);
+      for (const key of [DRAFT_KEY, COMPARE_KEY, PLAYLIST_CACHE_KEY, PLAYLIST_ITEMS_KEY, ...QUOTA_KEYS]) tutorialStorage.removeItem(key);
       input.activity?.forget();
     },
     async listPlaylists(onProgress, refresh = false) {
@@ -349,17 +422,19 @@ export function createController(input: {
       begin(onProgress);
       const fresh = await guarded(() => library.listPlaylists(), true);
       writePlaylistCache(tutorialStorage, fresh);
+      dropChangedPlaylistItems(tutorialStorage, fresh);
       return fresh;
     },
     async reloadGenres(playlists, onProgress) {
       begin(onProgress);
       return guarded(() => reloadGenres({
-        provider: library,
+        provider: lightLoads() ? reads : library,
         genres,
         memory,
         playlists,
         onProgress,
         signal: input.activity?.signal,
+        reuseSaved: lightLoads(),
       }), true);
     },
     async exportMemory() {
@@ -376,6 +451,39 @@ export function createController(input: {
       draft = readDraft(tutorialStorage);
       compareDraft = readCompare(tutorialStorage);
       compareItems = new Map();
+      forgetPlaylistItems(tutorialStorage);
+    },
+    async saveArtistGenres(changes) {
+      const now = new Date().toISOString();
+      for (const change of changes) {
+        const previous = await memory.getArtistSource(library.id, change.artistId);
+        if (!previous) continue;
+        const weights = new Map(previous.sourceTags.map((suggestion) => [suggestion.tag, suggestion.weight]));
+        await memory.saveArtistSource({
+          ...previous,
+          sourceTags: uniqueTags(change.tags).map((tag) => ({ tag, weight: weights.get(tag) ?? 1 })),
+          updatedAt: now,
+        });
+      }
+    },
+    async addArtist(artist) {
+      const artistName = artist.name.trim();
+      if (!artistName) return false;
+      const file = await memory.exportAll();
+      const taken = file.artistSources.some(
+        (record) => record.providerId === library.id && record.artistName.trim().toLowerCase() === artistName.toLowerCase(),
+      );
+      if (taken) return false;
+      const tags = uniqueTags(artist.tags.map((tag) => normalizeTag(tag)).filter((tag): tag is Tag => Boolean(tag)));
+      await memory.saveArtistSource({
+        providerId: library.id,
+        artistId: `manual-${crypto.randomUUID()}`,
+        artistName,
+        playlistTags: [],
+        sourceTags: tags.map((tag) => ({ tag, weight: 1 })),
+        updatedAt: new Date().toISOString(),
+      });
+      return true;
     },
     async loadDraft() {
       draft = readDraft(tutorialStorage);
@@ -388,7 +496,7 @@ export function createController(input: {
     async scan(sourcePlaylistId, onProgress) {
       begin(onProgress);
       const context: ScanContext = await guarded(() => scanPlaylist({
-        provider: library,
+        provider: lightLoads() ? reads : library,
         genres,
         memory,
         sourcePlaylistId,
@@ -433,17 +541,48 @@ export function createController(input: {
       }
       return plan;
     },
+    async askAgain(rowKey) {
+      if (!draft) throw new Error(text.errors.noPlanToUpdate);
+      const row = draft.plan.rows.find((candidate) => candidate.key === rowKey);
+      if (!row) throw new Error(text.errors.trackNotInPlan);
+      if (row.state !== "skipped") return draft.plan;
+      const entries = draft.plan.rows.map((candidate) =>
+        candidate.key === rowKey
+          ? { item: candidate.item, decision: { status: "ask" as const, suggestions: candidate.suggestions } }
+          : decisionsFromPlan({ ...draft!.plan, rows: [candidate] })[0]!,
+      );
+      return rebuild(draft, entries, new Map(draft.plan.creates.map((create) => [create.key, create.name])));
+    },
     async renameCreate(key, name) {
       if (!draft) throw new Error(text.errors.noPlanToUpdate);
       const names = new Map(draft.plan.creates.map((create) => [create.key, create.name]));
       names.set(key, name);
       return rebuild(draft, decisionsFromPlan(draft.plan), names);
     },
+    async removeCreate(key) {
+      if (!draft) throw new Error(text.errors.noPlanToUpdate);
+      const create = draft.plan.creates.find((candidate) => candidate.key === key);
+      if (!create) return draft.plan;
+      const drop = new Set(create.tags);
+      const entries = draft.plan.rows.map((candidate) => {
+        const current = decisionsFromPlan({ ...draft!.plan, rows: [candidate] })[0]!;
+        if (current.decision.status !== "ready") return current;
+        const tags = current.decision.tags.filter((tag) => !drop.has(tag));
+        if (tags.length === 0) {
+          return { item: candidate.item, decision: { status: "ask" as const, suggestions: candidate.suggestions } };
+        }
+        return { item: candidate.item, decision: { status: "ready" as const, tags } };
+      });
+      const names = new Map(
+        draft.plan.creates.filter((candidate) => candidate.key !== key).map((candidate) => [candidate.key, candidate.name]),
+      );
+      return rebuild(draft, entries, names);
+    },
     async confirm(onProgress) {
       begin(onProgress);
       if (!draft) throw new Error(text.errors.noPlanToConfirm);
       const outcome = await guarded(() => confirmAndApply({
-        provider: library,
+        provider: lightLoads() ? reads : library,
         plan: draft!.plan,
         onProgress,
         signal: input.activity?.signal,
@@ -493,24 +632,34 @@ export function createController(input: {
       begin(onProgress);
       let listed = readPlaylistCache(tutorialStorage);
       if (!listed) {
-        listed = quotaBlockedAt() ? [] : await guarded(() => library.listPlaylists(), true);
+        listed = quotaBlockedAt() ? [] : await guarded(() => (lightLoads() ? reads : library).listPlaylists(), true);
         if (listed.length > 0) writePlaylistCache(tutorialStorage, listed);
       }
       const included = playlistsToCompare(listed, library.tagging.tagsOf, excluded);
+      const knownItems = lightLoads()
+        ? new Map([...itemsByPlaylist(tutorialStorage, included), ...compareItems])
+        : compareItems;
+      const knownPlaylists = lightLoads()
+        ? (readPlaylistCache(tutorialStorage) ?? compareDraft?.playlists ?? [])
+        : (compareDraft?.playlists ?? []);
       const read = await guarded(() => readCompared({
-        provider: library,
+        provider: lightLoads() ? reads : library,
         playlists: included,
-        knownPlaylists: compareDraft?.playlists ?? [],
-        knownItems: compareItems,
+        knownPlaylists,
+        knownItems,
         onProgress,
         signal: input.activity?.signal,
       }), true);
       compareItems = read.itemsByPlaylist;
+      const creates = compareDraft?.creates ?? [];
       const next: CompareDraft = {
         excluded: [...excluded],
         playlists: read.playlists,
         groups: read.groups,
-        choices: keptChoices(compareDraft?.choices ?? {}, read.groups),
+        choices: keptChoices(compareDraft?.choices ?? {}, read.groups, creates),
+        priorChoices: compareDraft?.priorChoices,
+        creates,
+        playlistNames: listed.map((playlist) => playlist.name),
         result: null,
       };
       rememberCompare(next);
@@ -519,9 +668,68 @@ export function createController(input: {
     chooseArtist(artistId, choice) {
       if (!compareDraft) throw new Error(text.errors.noCompareToUpdate);
       const choices = { ...compareDraft.choices };
+      const priorChoices = rememberPrior(compareDraft, artistId, choice);
       if (choice === null) delete choices[artistId];
       else choices[artistId] = choice;
-      compareDraft = { ...compareDraft, choices, result: null };
+      compareDraft = { ...compareDraft, choices, priorChoices, result: null };
+      rememberCompare(compareDraft);
+      return reviewOf(compareDraft);
+    },
+    createComparePlaylist(artistId, playlist) {
+      if (!compareDraft) throw new Error(text.errors.noCompareToUpdate);
+      const name = playlist.name.trim();
+      if (!name) return false;
+      const names = compareDraft.playlistNames ?? compareDraft.playlists.map((entry) => entry.name);
+      if (names.some((entry) => samePlaylistName(entry, name))) return false;
+      const tags = uniqueTags(playlist.tags.map((tag) => normalizeTag(tag)).filter((tag): tag is Tag => Boolean(tag)));
+      const existing = (compareDraft.creates ?? []).find((entry) => samePlaylistName(entry.name, name));
+      const key = existing?.key ?? `create-${crypto.randomUUID()}`;
+      const creates = existing
+        ? (compareDraft.creates ?? []).map((entry) => entry.key === key ? { ...entry, tags: uniqueTags([...entry.tags, ...tags]) } : entry)
+        : [...(compareDraft.creates ?? []), { key, name, tags }];
+      compareDraft = {
+        ...compareDraft,
+        creates,
+        priorChoices: rememberPrior(compareDraft, artistId, key, creates),
+        choices: { ...compareDraft.choices, [artistId]: key },
+        result: null,
+      };
+      rememberCompare(compareDraft);
+      return reviewOf(compareDraft);
+    },
+    updateComparePlaylist(key, playlist) {
+      if (!compareDraft) throw new Error(text.errors.noCompareToUpdate);
+      const name = playlist.name.trim();
+      if (!name) return false;
+      const creates = compareDraft.creates ?? [];
+      if (!creates.some((entry) => entry.key === key)) return false;
+      const names = compareDraft.playlistNames ?? compareDraft.playlists.map((entry) => entry.name);
+      if (names.some((entry) => samePlaylistName(entry, name))) return false;
+      if (creates.some((entry) => entry.key !== key && samePlaylistName(entry.name, name))) return false;
+      const tags = uniqueTags(playlist.tags.map((tag) => normalizeTag(tag)).filter((tag): tag is Tag => Boolean(tag)));
+      compareDraft = {
+        ...compareDraft,
+        creates: creates.map((entry) => entry.key === key ? { ...entry, name, tags } : entry),
+        result: null,
+      };
+      rememberCompare(compareDraft);
+      return reviewOf(compareDraft);
+    },
+    removeComparePlaylist(key) {
+      if (!compareDraft) throw new Error(text.errors.noCompareToUpdate);
+      const creates = compareDraft.creates ?? [];
+      if (!creates.some((entry) => entry.key === key)) return false;
+      const remaining = creates.filter((entry) => entry.key !== key);
+      const choices = { ...compareDraft.choices };
+      const priorChoices = { ...(compareDraft.priorChoices ?? {}) };
+      for (const [artistId, choice] of Object.entries(choices)) {
+        if (choice !== key) continue;
+        const restored = restoredChoice(compareDraft, artistId, remaining);
+        delete priorChoices[artistId];
+        if (restored) choices[artistId] = restored;
+        else delete choices[artistId];
+      }
+      compareDraft = { ...compareDraft, creates: remaining, choices, priorChoices, result: null };
       rememberCompare(compareDraft);
       return reviewOf(compareDraft);
     },
@@ -529,9 +737,10 @@ export function createController(input: {
       begin(onProgress);
       if (!compareDraft) throw new Error(text.errors.noCompareToUpdate);
       const outcome = await guarded(() => confirmCompare({
-        provider: library,
+        provider: lightLoads() ? reads : library,
         groups: compareDraft!.groups,
         choices: new Map(Object.entries(compareDraft!.choices).filter((entry): entry is [string, string] => entry[1] !== "skip")),
+        creates: compareDraft!.creates ?? [],
         onProgress,
         signal: input.activity?.signal,
       }), true);
@@ -555,6 +764,32 @@ export function createController(input: {
       return result;
     },
     lastCompareResult: () => compareDraft?.result ?? null,
+    lightLoads,
+    setLightLoads(on) {
+      tutorialStorage.setItem(LIGHT_LOADS_KEY, on ? "1" : "0");
+    },
+    needsQuotaCheck() {
+      if (!lightLoads()) return true;
+      if (quotaBlockedAt()) return true;
+      return readPlaylistCache(tutorialStorage) === null;
+    },
+    async clearSavedData() {
+      draft = null;
+      compareDraft = null;
+      compareItems = new Map();
+      await memory.replaceAll({ version: 1, artistTags: [], groupTags: [], trackTags: [], artistSources: [] });
+      for (const key of [
+        DRAFT_KEY,
+        COMPARE_KEY,
+        PLAYLIST_CACHE_KEY,
+        PLAYLIST_ITEMS_KEY,
+        EXCLUDED_KEY,
+        LEGACY_EXCLUDED_KEY,
+        ...QUOTA_KEYS,
+      ]) {
+        tutorialStorage.removeItem(key);
+      }
+    },
   };
 }
 
@@ -563,6 +798,9 @@ interface CompareDraft {
   playlists: PlaylistSummary[];
   groups: CompareGroup[];
   choices: Record<string, ArtistChoice>;
+  priorChoices?: Record<string, ArtistChoice | null>;
+  creates?: CompareCreate[];
+  playlistNames?: string[];
   result: CompareResult | null;
 }
 

@@ -10,7 +10,6 @@ const TOKEN_KEY = "genre-box.spotify.tokens";
 const ACCOUNT_KEY = "genre-box.spotify.account";
 const CLIENT_KEY = "genre-box.spotify.client-id";
 const CLIENT_FIELD = "client-id";
-const DEFAULT_CLIENT_ID = "1b5f0f5c44cd47e9912df70d6c6230b9";
 const VERIFIER_KEY = "genre-box.spotify.verifier";
 const STATE_KEY = "genre-box.spotify.state";
 const SCOPES =
@@ -26,6 +25,13 @@ export function spotifyRedirectUri(value: string): string {
   const url = new URL(value);
   if (url.hostname === "localhost" || url.hostname === "::1") url.hostname = "127.0.0.1";
   return url.toString();
+}
+
+/** True when this browser started a sign-in that has not finished yet. */
+export function spotifySignInPending(storage: Storage, session: Storage): boolean {
+  const verifier = storage.getItem(VERIFIER_KEY) ?? session.getItem(VERIFIER_KEY);
+  const state = storage.getItem(STATE_KEY) ?? session.getItem(STATE_KEY);
+  return Boolean(verifier && state);
 }
 
 interface Tokens {
@@ -73,7 +79,7 @@ export function createSpotifyLibrary(deps: {
       return null;
     }
   };
-  const readClientId = () => deps.storage.getItem(CLIENT_KEY) || DEFAULT_CLIENT_ID;
+  const readClientId = () => deps.storage.getItem(CLIENT_KEY) ?? "";
   let refreshing: Promise<boolean> | null = null;
   /**
    * Trades the refresh token for a new access token, so the user stays signed in after the hour an
@@ -204,10 +210,10 @@ export function createSpotifyLibrary(deps: {
     getValue: (fieldId) => (fieldId === CLIENT_FIELD ? readClientId() : ""),
     setValue(fieldId, value) {
       if (fieldId !== CLIENT_FIELD) return;
-      const next = value.trim() || DEFAULT_CLIENT_ID;
+      const next = value.trim();
       if (readClientId() !== next) writeTokens(null);
-      if (next === DEFAULT_CLIENT_ID) deps.storage.removeItem(CLIENT_KEY);
-      else deps.storage.setItem(CLIENT_KEY, next);
+      if (next) deps.storage.setItem(CLIENT_KEY, next);
+      else deps.storage.removeItem(CLIENT_KEY);
     },
     isConfigured: () => Boolean(readClientId()),
     async disconnect() {
@@ -215,6 +221,7 @@ export function createSpotifyLibrary(deps: {
     },
     async connect() {
       const clientId = readClientId();
+      if (!clientId) return;
       const verifier = createVerifier(deps.randomBytes());
       const state = createVerifier(deps.randomBytes());
       deps.storage.setItem(VERIFIER_KEY, verifier);
@@ -276,7 +283,7 @@ export function createSpotifyLibrary(deps: {
           // A refused account check is not a signed-out visit while the tokens are still saved.
           // Spotify answers 403 when the API is blocked in the country, which is not a lost login.
           if (!readTokens()) return null;
-          return readAccount() ?? { providerId: "spotify", providerLabel: "Spotify", userLabel: "—" };
+          return readAccount() ?? { providerId: "spotify", providerLabel: "Spotify", userLabel: text.account.unknown };
         }
         const body = (await response.json()) as { id: string; display_name?: string };
         userId = body.id;
@@ -286,7 +293,7 @@ export function createSpotifyLibrary(deps: {
       } catch (reason) {
         // The tokens stay when Spotify cannot be reached, so a later visit can try again without a new login.
         if (!readTokens()) throw reason;
-        return readAccount() ?? { providerId: "spotify", providerLabel: "Spotify", userLabel: "—" };
+        return readAccount() ?? { providerId: "spotify", providerLabel: "Spotify", userLabel: text.account.unknown };
       }
     },
     async checkQuota() {

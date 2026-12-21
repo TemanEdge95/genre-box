@@ -272,4 +272,56 @@ describe("saveRow scope", () => {
     expect(again.rows.find((row) => row.key === "a1")?.state).toBe("ask");
     expect(tagsByTrack(again).a1).toEqual([]);
   });
+
+  it("puts a skipped row back to ask", async () => {
+    const library = {
+      id: "library",
+      label: "Library",
+      tagging: testTagging,
+      brand: testBrand,
+      fields: [],
+      details: [],
+      getValue: () => "",
+      setValue: () => {},
+      isConfigured: () => true,
+      async getAccount() {
+        return null;
+      },
+      async connect() {},
+      async disconnect() {},
+      async listPlaylists() {
+        return [{ id: "source", name: "Source", description: "", trackCount: 1, canAddTracks: true }];
+      },
+      async getItems() {
+        return [{ id: "ep", name: "Night bus conversation", kind: "episode" as const, artists: [] }];
+      },
+      async createPlaylist() {
+        throw new Error("unused");
+      },
+      async addTracks() {},
+      async removeTracks() {},
+    } as unknown as LibraryProvider & LibrarySetup;
+    const controller = createController({
+      library,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: memory().store,
+      tutorialStorage: storage(),
+    });
+    const scanned = await controller.scan("source");
+    expect(scanned.rows[0]?.state).toBe("skipped");
+    const plan = await controller.askAgain("ep");
+    expect(plan.rows[0]?.state).toBe("ask");
+  });
+
+  it("drops a created playlist and returns tracks that only had its genres to ask", async () => {
+    const { controller } = setup();
+    await controller.scan("source");
+    const saved = await controller.saveRow("a1", ["#new_genre"], "track");
+    expect(saved.creates.map((create) => create.tags)).toEqual([["#new_genre"]]);
+    const key = saved.creates[0]!.key;
+    const plan = await controller.removeCreate(key);
+    expect(plan.creates).toEqual([]);
+    expect(plan.rows.find((row) => row.key === "a1")?.state).toBe("ask");
+    expect(plan.rows.find((row) => row.key === "a1")?.tags).toEqual([]);
+  });
 });

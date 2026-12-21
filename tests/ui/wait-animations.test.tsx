@@ -66,6 +66,10 @@ const controller = {
     return { artists: 0, lookupFailed: 0 };
   },
   async importMemory() {},
+  async saveArtistGenres() {},
+  async addArtist() {
+    return true;
+  },
   async loadDraft() {
     return null;
   },
@@ -77,6 +81,12 @@ const controller = {
     throw new Error("unused");
   },
   async renameCreate() {
+    throw new Error("unused");
+  },
+  async askAgain() {
+    throw new Error("unused");
+  },
+  async removeCreate() {
     throw new Error("unused");
   },
   async confirm() {
@@ -95,6 +105,15 @@ const controller = {
   chooseArtist() {
     throw new Error("unused");
   },
+  createComparePlaylist() {
+    throw new Error("unused");
+  },
+  updateComparePlaylist() {
+    throw new Error("unused");
+  },
+  removeComparePlaylist() {
+    throw new Error("unused");
+  },
   async confirmCompare() {
     throw new Error("unused");
   },
@@ -108,6 +127,10 @@ const controller = {
   rememberAccount() {},
   savedAccount: () => null,
   lastResult: () => null,
+  lightLoads: () => false,
+  setLightLoads() {},
+  needsQuotaCheck: () => true,
+  async clearSavedData() {},
 } satisfies AppController;
 
 describe("waiting animations", () => {
@@ -195,7 +218,7 @@ describe("waiting animations", () => {
     } satisfies AppController;
     const view = within(render(<App controller={scanning} storageAvailable />).container);
     fireEvent.click(await view.findByRole("option", { name: /Test Sorter/ }));
-    fireEvent.click(view.getByRole("button", { name: "Scan" }));
+    fireEvent.click(within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }));
     const figure = await view.findByRole("img", { name: "Records lift from a crate while playlists are read" });
     expect(figure.closest(".wait-stage")).toBeTruthy();
     expect(figure.closest(".motion-screen")).toBeNull();
@@ -214,7 +237,7 @@ describe("waiting animations", () => {
       },
     } satisfies AppController;
     const view = within(render(<App controller={saving} storageAvailable />).container);
-    fireEvent.click(await view.findByRole("button", { name: "Resume plan" }));
+    fireEvent.click(await view.findByRole("button", { name: "Resume sort" }));
     fireEvent.click(view.getByRole("button", { name: "Update 1 playlist" }));
     const figure = await view.findByRole("img", { name: "Records leave the same crate and file into playlist crates" });
     expect(figure.closest(".wait-stage")).toBeTruthy();

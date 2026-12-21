@@ -1,29 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
-import { isPhoneDevice, lockPortrait } from "../../src/ui/portrait";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
 
-describe("lockPortrait", () => {
-  it("asks a phone to stay in portrait when the browser allows it", async () => {
-    const lock = vi.fn(async () => undefined);
-    await lockPortrait({ lock } as unknown as ScreenOrientation, true);
-    expect(lock).toHaveBeenCalledWith("portrait");
+describe("screen orientation", () => {
+  it("leaves phones free to rotate", () => {
+    const main = readFileSync("src/main.tsx", "utf8");
+    const manifest = readFileSync("vite.config.ts", "utf8");
+    expect(main).not.toMatch(/lockPortrait|portrait/);
+    expect(manifest).not.toMatch(/orientation:\s*"portrait"/);
   });
 
-  it("leaves a desktop screen unlocked", async () => {
-    const lock = vi.fn(async () => undefined);
-    await lockPortrait({ lock } as unknown as ScreenOrientation, false);
-    expect(lock).not.toHaveBeenCalled();
-  });
-
-  it("leaves the screen alone when locking is unavailable", async () => {
-    await expect(lockPortrait(undefined, true)).resolves.toBeUndefined();
-  });
-});
-
-describe("isPhoneDevice", () => {
-  it("treats a phone as mobile and a desktop window as not", () => {
-    expect(isPhoneDevice({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", shortSide: 390, coarse: true })).toBe(true);
-    expect(isPhoneDevice({ userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile", shortSide: 412, coarse: true })).toBe(true);
-    expect(isPhoneDevice({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", shortSide: 900, coarse: false })).toBe(false);
-    expect(isPhoneDevice({ userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)", shortSide: 820, coarse: true })).toBe(false);
+  it("pads the chrome for the camera cutout on every side", () => {
+    const css = readFileSync("src/ui/styles.css", "utf8");
+    expect(css).toMatch(/safe-area-inset-left/);
+    expect(css).toMatch(/safe-area-inset-right/);
+    expect(css).toMatch(/\.app-bar-fixed\.MuiAppBar-root\s*\{[^}]*padding-left:\s*env\(safe-area-inset-left\)/s);
+    expect(css).toMatch(/\.app-bar-fixed\.MuiAppBar-root\s*\{[^}]*padding-right:\s*env\(safe-area-inset-right\)/s);
+    expect(css).toMatch(/\.bottom-nav\s*\{[^}]*padding-left:\s*env\(safe-area-inset-left\)/s);
+    expect(css).toMatch(/\.bottom-nav\s*\{[^}]*padding-right:\s*env\(safe-area-inset-right\)/s);
+    expect(css).toMatch(/\.content\s*\{[^}]*padding-left:\s*max\(16px,\s*env\(safe-area-inset-left\)\)/s);
+    expect(css).toMatch(/\.content\s*\{[^}]*padding-right:\s*max\(16px,\s*env\(safe-area-inset-right\)\)/s);
   });
 });

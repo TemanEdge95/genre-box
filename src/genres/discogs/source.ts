@@ -1,4 +1,5 @@
 import { text } from "../../text";
+import { names as trademarks } from "../../text/names";
 import { normalizeTag, type Tag } from "../../tags/normalize";
 import { GenreLookupError, type GenreSetup, type GenreSource, type GenreSuggestion } from "../types";
 
@@ -59,9 +60,9 @@ export function createDiscogsSource(deps: {
         });
         if (response.ok) return (await response.json()) as { results?: Result[] };
         if (response.status === 404) return null;
-        if (response.status === 401) throw new GenreLookupError(text.genres.discogs.refused);
+        if (response.status === 401) throw new GenreLookupError(text.genres.discogs.refused(trademarks.discogs));
         if (response.status === 429 || response.status >= 500) busy = true;
-        else throw new GenreLookupError(text.genres.answered(text.genres.discogs.label, response.status));
+        else throw new GenreLookupError(text.genres.answered(trademarks.discogs, response.status));
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") throw error;
         if (error instanceof GenreLookupError) throw error;
@@ -74,10 +75,10 @@ export function createDiscogsSource(deps: {
   return {
     id: "discogs",
     get label() {
-      return text.genres.discogs.label;
+      return trademarks.discogs;
     },
     get credit() {
-      return { text: text.genres.discogs.credit, url: "https://www.discogs.com" };
+      return { text: text.genres.discogs.credit(trademarks.discogs), url: "https://www.discogs.com" };
     },
     isConfigured: () => authorization() !== null,
     get caption() {
@@ -86,10 +87,10 @@ export function createDiscogsSource(deps: {
     fields: [{
       id: TOKEN_FIELD,
       get label() {
-        return builtIn ? text.genres.discogs.tokenLabelOptional : text.genres.discogs.tokenLabel;
+        return builtIn ? text.genres.discogs.tokenLabelOptional(trademarks.discogs) : text.genres.discogs.tokenLabel(trademarks.discogs);
       },
       get hint() {
-        return builtIn ? text.settings.discogsTokenHint : text.settings.discogsTokenRequiredHint;
+        return builtIn ? text.settings.discogsTokenHint : text.settings.discogsTokenRequiredHint(trademarks.discogs);
       },
     }],
     details: [{

@@ -1,11 +1,8 @@
-import CheckCircleOutlineRounded from "@mui/icons-material/CheckCircleOutlineRounded";
-import ErrorOutlineRounded from "@mui/icons-material/ErrorOutlineRounded";
-import InfoOutlineRounded from "@mui/icons-material/InfoOutlineRounded";
-import WarningAmberRounded from "@mui/icons-material/WarningAmberRounded";
+import { SymbolIcon } from "./components/SymbolIcon";
 
 export const roundedAlertIcons = {
-  success: <CheckCircleOutlineRounded fontSize="inherit" />,
-  warning: <WarningAmberRounded fontSize="inherit" />,
-  error: <ErrorOutlineRounded fontSize="inherit" />,
-  info: <InfoOutlineRounded fontSize="inherit" />,
+  success: <SymbolIcon name="check_circle" fontSize="inherit" />,
+  warning: <SymbolIcon name="warning" fontSize="inherit" />,
+  error: <SymbolIcon name="error" fontSize="inherit" />,
+  info: <SymbolIcon name="info" fontSize="inherit" />,
 };

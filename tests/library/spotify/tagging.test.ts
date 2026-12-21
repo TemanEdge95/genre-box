@@ -14,7 +14,15 @@ describe("spotifyTagging", () => {
   it("keeps the genre names in the title and the tags in the description, privately", () => {
     expect(spotifyTagging.newPlaylist({ name: "Post Punk, Punk", tags: ["#post_punk", "#punk"] })).toEqual({
       name: "Post Punk, Punk",
-      description: "Music tracks of a specific genre(-s): #post_punk #punk",
+      description: "Tracks for these genres: #post_punk #punk",
+      isPublic: false,
+    });
+  });
+
+  it("writes none. after the prefix when a new playlist has no tags", () => {
+    expect(spotifyTagging.newPlaylist({ name: "My playlist 1", tags: [] })).toEqual({
+      name: "My playlist 1",
+      description: "Tracks for these genres: none.",
       isPublic: false,
     });
   });

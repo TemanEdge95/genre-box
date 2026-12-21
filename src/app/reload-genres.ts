@@ -25,6 +25,8 @@ export async function reloadGenres(input: {
   onProgress?: (message: string) => void;
   signal?: AbortSignal;
   now?: string;
+  /** When true, artists that already have a saved record are not asked of the genre sources again. */
+  reuseSaved?: boolean;
 }): Promise<GenreReload> {
   const report = input.onProgress ?? (() => {});
   const tagsOf = input.provider.tagging.tagsOf;
@@ -46,7 +48,14 @@ export async function reloadGenres(input: {
   }
   const byName = new Map<string, { tags: GenreSuggestion[]; failed: boolean }>();
   let lookupFailed = 0;
-  const names = [...new Set([...artists.values()].map((artist) => artist.name))];
+  const names: string[] = [];
+  for (const [artistId, artist] of artists) {
+    if (input.reuseSaved) {
+      const previous = await input.memory.getArtistSource(input.provider.id, artistId);
+      if (previous) continue;
+    }
+    if (!names.includes(artist.name)) names.push(artist.name);
+  }
   if (input.genres.isConfigured()) {
     for (const [index, name] of names.entries()) {
       throwIfAborted(input.signal);

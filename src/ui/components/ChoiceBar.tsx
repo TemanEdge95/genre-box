@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
+import { text } from "../../text";
 
 /** One full-width choice. Selecting an option clears the others. */
 export function ChoiceBar<T extends string>(props: {
@@ -24,7 +25,7 @@ export function ChoiceBar<T extends string>(props: {
       if (!selected) return;
       const groupBox = group.getBoundingClientRect();
       const box = selected.getBoundingClientRect();
-      const inset = 4;
+      const inset = 0;
       setFrame({
         x: box.left - groupBox.left + inset,
         y: box.top - groupBox.top + inset,
@@ -62,7 +63,7 @@ export function ChoiceBar<T extends string>(props: {
         <ToggleButton
           key={option.value}
           value={option.value}
-          aria-label={option.count === undefined ? undefined : `${option.label} ${option.count}`}
+          aria-label={option.count === undefined ? undefined : text.actions.choiceCount(option.label, option.count)}
         >
           {option.icon}
           {option.count === undefined ? (

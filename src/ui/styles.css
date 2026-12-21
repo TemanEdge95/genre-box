@@ -8,8 +8,10 @@
   --ease-decelerate: cubic-bezier(0, 0, 0.2, 1);
   --motion-short: 200ms;
   --motion-medium: 250ms;
-  /* Slightly lighter than a card (#1E1E1E), and darker than a selected row. */
+  /* Slightly lighter than a card (#1E1E1E). */
   --surface-inset: #2a2a2a;
+  /* Same width as an outlined button border. */
+  --selection-border-width: 1px;
 }
 
 * {
@@ -32,6 +34,8 @@ body {
   right: 0;
   left: 0;
   padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 .app-bar-space {
@@ -91,6 +95,8 @@ body {
   max-width: 56rem;
   margin: 0 auto;
   padding: 0 16px 12px;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
 }
 
 .progress-row {
@@ -115,6 +121,8 @@ body {
   max-width: 56rem;
   margin: 0 auto;
   padding: 24px 16px 32px;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
 }
 
 .content.has-bottom-nav {
@@ -156,6 +164,16 @@ body {
   background-image: none;
 }
 
+.plan-create {
+  display: grid;
+  gap: 8px;
+}
+
+.plan-remove.MuiButton-root {
+  width: 100%;
+  margin-top: 16px;
+}
+
 .empty-list {
   display: grid;
   justify-items: center;
@@ -195,6 +213,8 @@ body {
   bottom: 0;
   left: 0;
   padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 .bottom-nav-inner {
@@ -437,6 +457,23 @@ body {
   object-fit: cover;
 }
 
+img.cover {
+  filter: grayscale(1);
+}
+
+.cover-frame:has(> img.cover) {
+  isolation: isolate;
+}
+
+.cover-frame:has(> img.cover)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, #64FFDA, #03DAC6, #018786);
+  mix-blend-mode: color;
+}
+
 .cover-empty {
   display: grid;
   place-items: center;
@@ -490,7 +527,7 @@ body {
   align-items: center;
   gap: 16px;
   min-height: 72px;
-  padding: 8px 16px;
+  padding: 8px;
   cursor: pointer;
   transition: background-color 200ms var(--ease-standard), box-shadow 200ms var(--ease-standard);
 }
@@ -499,8 +536,54 @@ body {
   background: var(--mui-palette-action-hover, rgba(255, 255, 255, 0.08));
 }
 
-.list-item[aria-selected="true"] {
-  background: var(--mui-palette-action-selected, rgba(144, 202, 249, 0.16));
+.list:not(.is-grid) {
+  padding: 8px;
+}
+
+.list:not(.is-grid) .list-item {
+  align-items: stretch;
+  border-radius: 12px;
+}
+
+.list:not(.is-grid) .cover-frame {
+  align-self: center;
+  width: 96px;
+  height: 96px;
+}
+
+.list:not(.is-grid) .list-main {
+  align-content: space-between;
+  min-height: 96px;
+}
+
+.list:not(.is-grid) .list-check {
+  align-self: center;
+}
+
+.search-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+}
+
+.search-hint .MuiSvgIcon-root {
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  color: inherit;
+}
+
+.list:not(.is-grid) .list-item[aria-selected="true"] {
+  background: transparent;
+  outline: var(--selection-border-width) solid var(--mui-palette-primary-main, #03DAC6);
+  outline-offset: calc(-1 * var(--selection-border-width));
+}
+
+.list:not(.is-grid) .list-item[aria-selected="true"]:hover {
+  background: transparent;
+  outline: var(--selection-border-width) solid var(--mui-palette-primary-main, #03DAC6);
+  outline-offset: calc(-1 * var(--selection-border-width));
 }
 
 .list-check {
@@ -609,15 +692,24 @@ body {
 }
 
 .list.is-grid .list-item[aria-selected="true"] {
-  outline: 2px solid var(--mui-palette-primary-main, #03DAC6);
-  outline-offset: -2px;
   background: var(--mui-palette-background-paper, #1E1E1E);
+}
+
+.list.is-grid .list-item[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: var(--selection-border-width) solid var(--mui-palette-primary-main, #03DAC6);
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .list.is-grid .list-check {
   position: absolute;
   top: 8px;
   right: 8px;
+  z-index: 2;
   margin: 0;
 }
 
@@ -694,6 +786,46 @@ body {
   gap: 16px;
 }
 
+.track-list.is-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(10.5rem, calc(50% - 8px)), 1fr));
+  align-items: stretch;
+}
+
+.track-list.is-grid .track-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.track-list.is-grid .track-card .MuiCardContent-root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.track-list.is-grid .data-group:last-child,
+.track-list.is-grid .data-tags {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.track-list.is-grid .data-tags .add-tag {
+  margin-top: auto;
+}
+
+.track-list.is-grid .add-tag.is-inline {
+  flex-wrap: wrap;
+}
+
+.track-list.is-grid .add-tag.is-inline > :first-child {
+  flex: 1 1 100%;
+}
+
+.track-list.is-grid .add-tag.is-inline .MuiButton-root {
+  width: 100%;
+}
+
 .track-slot {
   display: grid;
   grid-template-rows: 1fr;
@@ -752,6 +884,19 @@ body {
   margin-top: 8px;
 }
 
+.add-tag.is-inline {
+  flex-wrap: nowrap;
+}
+
+.add-tag.is-inline > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.add-tag.is-inline .MuiButton-root {
+  flex: 0 0 auto;
+}
+
 .destinations {
   display: grid;
   gap: 4px;
@@ -806,9 +951,74 @@ body {
   margin: 0;
 }
 
+.plan-scope-divider {
+  margin: 16px 0;
+}
+
+.track-heading h3,
+.track-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.track-heading h3 svg,
+.track-title svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
 .settings-memory {
   display: grid;
   gap: 16px;
+}
+
+.settings-memory .MuiFormControlLabel-root {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.symbol-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  width: 68px;
+  height: 40px;
+  margin-right: 8px;
+  padding: 0 7px;
+  border: var(--selection-border-width) solid rgba(255, 255, 255, 0.6);
+  border-radius: 12px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.symbol-switch.is-on {
+  border-color: var(--mui-palette-primary-main, #03DAC6);
+  color: var(--mui-palette-primary-main, #03DAC6);
+}
+
+.symbol-switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.symbol-switch-thumb {
+  width: 24px;
+  height: 24px;
+  border: var(--selection-border-width) solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: none;
+  transition: transform var(--motion-short) var(--ease-standard);
+}
+
+.symbol-switch.is-on .symbol-switch-thumb {
+  transform: translateX(28px);
 }
 
 .action-bar {
@@ -866,7 +1076,17 @@ body {
 }
 
 .compare-side.is-chosen {
+  border-width: var(--selection-border-width);
   border-color: var(--mui-palette-primary-main, #03DAC6);
+}
+
+.compare-side.is-create-editor {
+  padding-top: 20px;
+}
+
+.compare-remove.MuiButton-root {
+  width: 100%;
+  margin-top: auto;
 }
 
 .compare-side-head {
@@ -895,6 +1115,23 @@ body {
 
 .compare-track-pager {
   margin-top: 0;
+}
+
+.compare-choices-divider {
+  margin: 16px 0 8px;
+}
+
+.compare-creates {
+  margin-top: 8px;
+}
+
+.compare-add.MuiButton-root {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.compare-actions-divider {
+  margin: 16px 0;
 }
 
 .compare-track-page.MuiIconButton-root {
@@ -959,8 +1196,8 @@ body {
 
 .choice-bar .MuiToggleButton-root {
   gap: 8px;
-  min-width: 0;
-  padding: 12px 16px;
+  min-width: min-content;
+  padding: 12px 4px;
   overflow: hidden;
 }
 
@@ -989,24 +1226,21 @@ body {
 .choice-bar.is-tools .MuiToggleButton-root {
   flex-direction: column;
   gap: 8px;
-  min-width: 0;
+  min-width: min-content;
   min-height: 64px;
-  padding: 12px 8px;
+  padding: 12px 4px;
   overflow: hidden;
   font-size: 0.75rem;
   line-height: 1.2;
 }
 
-@media (max-width: 600px) {
-  .choice-bar .MuiToggleButton-root,
-  .choice-bar.is-tools .MuiToggleButton-root {
-    padding: 12px 4px;
-  }
-}
-
 .data-screen {
   display: grid;
   gap: 16px;
+}
+
+.data-add-artist.MuiButton-root {
+  width: 100%;
 }
 
 .data-screen .track-card.MuiPaper-outlined {
@@ -1022,6 +1256,10 @@ body {
 .data-tags {
   display: grid;
   gap: 8px;
+}
+
+.data-tags .add-tag {
+  margin-top: 16px;
 }
 
 .card-divider {
@@ -1140,25 +1378,80 @@ body {
   gap: 16px;
 }
 
-.locale-list {
+.locale-select.MuiFormControl-root {
   margin-top: 8px;
 }
 
-.locale-list .list-item {
-  min-height: 56px;
+.locale-select .MuiOutlinedInput-root {
+  background: #1E1E1E;
+  background-image: none;
+}
+
+.locale-select .MuiOutlinedInput-notchedOutline {
+  border-color: var(--mui-palette-divider, rgba(255, 255, 255, 0.12));
+}
+
+.locale-menu.MuiPaper-root {
+  background: #1E1E1E;
+  background-image: none;
+  color: rgba(255, 255, 255, 0.87);
+  border: 1px solid var(--mui-palette-divider, rgba(255, 255, 255, 0.12));
+  border-radius: 12px;
+}
+
+.locale-menu .MuiList-root {
+  padding: 8px;
+}
+
+.locale-menu .MuiMenuItem-root {
+  border-radius: 12px;
+}
+
+.locale-menu .MuiMenuItem-root.Mui-selected {
+  background: transparent;
+  outline: var(--selection-border-width) solid var(--mui-palette-primary-main, #03DAC6);
+  outline-offset: calc(-1 * var(--selection-border-width));
+}
+
+.locale-menu .MuiMenuItem-root.Mui-selected:hover,
+.locale-menu .MuiMenuItem-root.Mui-selected.Mui-focusVisible {
+  background: transparent;
+  outline: var(--selection-border-width) solid var(--mui-palette-primary-main, #03DAC6);
+  outline-offset: calc(-1 * var(--selection-border-width));
+}
+
+.locale-select-value {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
 }
 
 .locale-mark {
+  position: relative;
   flex: none;
   display: block;
   width: 32px;
   height: 32px;
+  overflow: hidden;
+  border-radius: 50%;
+  isolation: isolate;
 }
 
 .locale-mark svg {
   display: block;
   width: 32px;
   height: 32px;
+  filter: grayscale(1);
+}
+
+.locale-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, #64FFDA, #03DAC6, #018786);
+  mix-blend-mode: color;
 }
 
 .credit-icon {
@@ -1270,6 +1563,7 @@ h6,
 .choice-bar {
   position: relative;
   min-width: 0;
+  padding: 4px;
   overflow: hidden;
 }
 
@@ -1279,7 +1573,7 @@ h6,
   left: 0;
   z-index: 2;
   box-sizing: border-box;
-  border: 1px solid #03DAC6;
+  border: var(--selection-border-width) solid #03DAC6;
   border-radius: 8px;
   pointer-events: none;
 }

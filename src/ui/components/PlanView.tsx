@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import ArrowForwardRounded from "@mui/icons-material/ArrowForwardRounded";
+import { SymbolIcon } from "./SymbolIcon";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
@@ -7,14 +7,14 @@ import CardContent from "@mui/material/CardContent";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import FormLabel from "@mui/material/FormLabel";
-import Radio from "@mui/material/Radio";
+import { SymbolRadio } from "./SymbolRadio";
 import RadioGroup from "@mui/material/RadioGroup";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { artistGroupKey, nothingToWrite, type Plan, type PlanRow } from "../../plan/build";
 import { mainArtistOf } from "../../tags/resolve";
 import type { ChoiceScope } from "../../tags/resolve";
-import type { LibraryBrand } from "../../library/types";
+import type { LibraryBrand, LibraryLinkKind } from "../../library/types";
 import { normalizeTag, type Tag } from "../../tags/normalize";
 import { text } from "../../text";
 import { useCardLeave } from "../cardLeave";
@@ -37,6 +37,18 @@ const FILTERS = ["ask", "ready", "skipped", "creates"] as const;
 
 /** How many plan cards are drawn at once. The rest stay off the page until asked for. */
 export const PLAN_PAGE_SIZE = 8;
+
+/** The one library page a plan card opens: the artist, or the track, episode, or album. */
+function cardLink(row: PlanRow, byArtists: boolean): { kind: LibraryLinkKind; id: string } | null {
+  if (byArtists) {
+    const artist = mainArtistOf(row.item.artists);
+    return artist?.id ? { kind: "artist", id: artist.id } : null;
+  }
+  if (row.item.kind === "episode" && row.item.id) return { kind: "episode", id: row.item.id };
+  if (row.item.kind === "track" && row.item.id) return { kind: "track", id: row.item.id };
+  if (row.item.albumId) return { kind: "album", id: row.item.albumId };
+  return null;
+}
 
 function RenameField(props: { label: string; name: string; disabled?: boolean; onRename: (name: string) => void }) {
   const [value, setValue] = useState(props.name);
@@ -76,6 +88,7 @@ function RowEditor({
   scope,
   covered,
   onSave,
+  onAskAgain,
   disabled,
 }: {
   row: PlanRow;
@@ -84,6 +97,7 @@ function RowEditor({
   /** How many tracks of the plan one saved choice reaches in the chosen scope, this one included. */
   covered: number;
   onSave: (rowKey: string, tags: Tag[], scope: ChoiceScope) => void | Promise<void>;
+  onAskAgain: (rowKey: string) => void | Promise<void>;
   disabled?: boolean;
 }) {
   const [selected, setSelected] = useState<Tag[]>(() => checkedTags(row));
@@ -93,12 +107,21 @@ function RowEditor({
   }, [carried, row.state, row.preselected]);
   const [custom, setCustom] = useState("");
   if (row.state === "skipped") {
+    const link = cardLink(row, false);
     return (
       <Card className="track-card is-skipped" variant="outlined">
         <CardContent className="track-card-body">
-          <Typography className="track-title">{row.item.name}</Typography>
+          <Typography className="track-title">
+            <SymbolIcon name="album" aria-hidden="true" />
+            {row.item.name}
+          </Typography>
           <Typography variant="body2" color="text.secondary">{text.plan.skippedRow}</Typography>
-          {row.item.kind === "track" && row.item.id ? <SourceLink brand={brand} kind="track" id={row.item.id} /> : null}
+          {link ? <SourceLink brand={brand} kind={link.kind} id={link.id} /> : null}
+          <Box className="actions">
+            <Button variant="outlined" disabled={disabled} onClick={() => void onAskAgain(row.key)}>
+              {text.actions.askAgain}
+            </Button>
+          </Box>
         </CardContent>
       </Card>
     );
@@ -109,6 +132,7 @@ function RowEditor({
   const artistNames = scope === "artist"
     ? (mainArtistOf(row.item.artists)?.name ?? "")
     : row.item.artists.map((artist) => artist.name).join(", ");
+  const link = cardLink(row, byArtists);
   function addCustom() {
     const tag = normalizeTag(custom);
     if (!tag) return;
@@ -120,14 +144,20 @@ function RowEditor({
       <CardContent>
         <Box className="track-heading">
           {byArtists ? (
-            <Typography variant="h6" component="h3">{artistNames}</Typography>
+            <Typography variant="h6" component="h3">
+              <SymbolIcon name="account_circle" aria-hidden="true" />
+              {artistNames}
+            </Typography>
           ) : (
             <>
-              <Typography variant="h6" component="h3">{row.item.name}</Typography>
+              <Typography variant="h6" component="h3">
+                <SymbolIcon name="album" aria-hidden="true" />
+                {row.item.name}
+              </Typography>
               <Typography variant="body2" color="text.secondary">{artistNames}</Typography>
             </>
           )}
-          {row.item.id ? <SourceLink brand={brand} kind="track" id={row.item.id} /> : null}
+          {link ? <SourceLink brand={brand} kind={link.kind} id={link.id} /> : null}
         </Box>
         <Box className="chips" role="group" aria-label={text.plan.tagsLabel}>
           {suggestions.map((tag) => {
@@ -161,7 +191,7 @@ function RowEditor({
               }
             }}
           />
-          <Button variant="outlined" disabled={disabled} onClick={addCustom}>{text.actions.addTag}</Button>
+          <Button variant="outlined" disabled={disabled} startIcon={<SymbolIcon name="add" />} onClick={addCustom}>{text.actions.addTag}</Button>
         </Box>
         {row.destinations.length > 0 ? (
           <ul className="destinations">
@@ -172,14 +202,14 @@ function RowEditor({
                   destination.kind === "create" ? "is-create" : destination.alreadyPresent ? "is-present" : undefined
                 }
               >
-                <ArrowForwardRounded className="destination-arrow" aria-hidden="true" />
+                <SymbolIcon name="arrow_forward" className="destination-arrow" aria-hidden="true" />
                 {destination.kind === "existing" ? (
                   <a
                     className="destination-link"
-                    href={brand.urlFor("playlist", destination.playlistId)}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    href={brand.linkFor("playlist", destination.playlistId).href}
                     title={text.library.openIn(brand.name)}
+                    target={brand.linkFor("playlist", destination.playlistId).target}
+                    rel={brand.linkFor("playlist", destination.playlistId).rel}
                   >
                     {text.plan.destinationExisting(destination.name, destination.alreadyPresent)}
                   </a>
@@ -211,6 +241,8 @@ export function PlanView(props: {
   onFilter: (filter: Filter) => void;
   onSaveRow: (rowKey: string, tags: Tag[], scope: ChoiceScope) => Promise<void>;
   onRename: (key: string, name: string) => Promise<void>;
+  onAskAgain: (rowKey: string) => Promise<void>;
+  onRemoveCreate: (key: string) => Promise<void>;
   busy: boolean;
 }) {
   const counts: Record<Filter, number> = {
@@ -268,13 +300,24 @@ export function PlanView(props: {
                 <CardContent>
                   <Typography variant="h5" component="h2">{text.plan.createsTitle}</Typography>
                   {props.plan.creates.map((create) => (
-                    <RenameField
-                      key={create.key}
-                      label={text.plan.renameLabel(create.tags)}
-                      name={create.name}
-                      disabled={props.busy}
-                      onRename={(name) => void props.onRename(create.key, name)}
-                    />
+                    <Box key={create.key} className="plan-create">
+                      <RenameField
+                        label={text.plan.renameLabel(create.tags)}
+                        name={create.name}
+                        disabled={props.busy}
+                        onRename={(name) => void props.onRename(create.key, name)}
+                      />
+                      <Button
+                        className="plan-remove"
+                        variant="outlined"
+                        disabled={props.busy}
+                        startIcon={<SymbolIcon name="delete" />}
+                        aria-label={text.plan.removePlaylist(create.name)}
+                        onClick={() => void props.onRemoveCreate(create.key)}
+                      >
+                        {text.actions.remove}
+                      </Button>
+                    </Box>
                   ))}
                 </CardContent>
               </Card>
@@ -287,11 +330,14 @@ export function PlanView(props: {
                   value={scope}
                   onChange={(_, value) => setScope(value as ChoiceScope)}
                 >
-                  <FormControlLabel value="artist" control={<Radio color="primary" />} label={text.plan.scope.artist} />
-                  <FormControlLabel value="track" control={<Radio color="primary" />} label={text.plan.scope.track} />
+                  <FormControlLabel value="artist" control={<SymbolRadio color="primary" />} label={text.plan.scope.artist} />
+                  <FormControlLabel value="track" control={<SymbolRadio color="primary" />} label={text.plan.scope.track} />
                 </RadioGroup>
                 <Typography variant="body2" color="text.secondary">{scope === "artist" ? text.plan.scope.hintArtist : text.plan.scope.hintTrack}</Typography>
               </FormControl>
+            ) : null}
+            {(props.filter === "ask" || props.filter === "ready") && shown.length > 0 ? (
+              <hr className="card-divider plan-scope-divider" />
             ) : null}
             <Box key={props.filter} className="track-list motion-screen">
               {visible.map((row) => (
@@ -302,6 +348,7 @@ export function PlanView(props: {
                     scope={scope}
                     covered={coveredBy(row)}
                     disabled={props.busy || leaving !== null}
+                    onAskAgain={(rowKey) => props.onAskAgain(rowKey)}
                     onSave={(rowKey, tags, nextScope) => {
                       if (props.filter === "ask") {
                         leaveThen(rowKey, () => props.onSaveRow(rowKey, tags, nextScope));

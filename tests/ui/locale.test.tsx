@@ -4,6 +4,9 @@ import { testBrand } from "../support/brand";
 import { App } from "../../src/ui/App";
 import type { AppController } from "../../src/app/controller";
 import { APP_VERSION } from "../../src/app/version";
+import { applyLocale, text } from "../../src/text";
+import { en } from "../../src/text/en";
+import { ru } from "../../src/text/ru";
 
 const controller = {
   setup: {
@@ -35,6 +38,10 @@ const controller = {
     return { artists: 0, lookupFailed: 0 };
   },
   async importMemory() {},
+  async saveArtistGenres() {},
+  async addArtist() {
+    return true;
+  },
   async loadDraft() {
     return null;
   },
@@ -46,6 +53,12 @@ const controller = {
     throw new Error("unused");
   },
   async renameCreate() {
+    throw new Error("unused");
+  },
+  async askAgain() {
+    throw new Error("unused");
+  },
+  async removeCreate() {
     throw new Error("unused");
   },
   async confirm() {
@@ -64,6 +77,15 @@ const controller = {
   chooseArtist() {
     throw new Error("unused");
   },
+  createComparePlaylist() {
+    throw new Error("unused");
+  },
+  updateComparePlaylist() {
+    throw new Error("unused");
+  },
+  removeComparePlaylist() {
+    throw new Error("unused");
+  },
   async confirmCompare() {
     throw new Error("unused");
   },
@@ -77,6 +99,10 @@ const controller = {
   rememberAccount() {},
   savedAccount: () => null,
   lastResult: () => null,
+  lightLoads: () => false,
+  setLightLoads() {},
+  needsQuotaCheck: () => true,
+  async clearSavedData() {},
 } satisfies AppController;
 
 afterEach(() => {
@@ -103,14 +129,14 @@ describe("locale", () => {
     const view = within(container);
     fireEvent.click(await view.findByRole("button", { name: "Settings" }));
     const headings = [...container.querySelectorAll(".settings-stack h3")].map((heading) => heading.textContent);
-    expect(headings).toEqual(["Account", "Language", "API", "Memory", "About app"]);
+    expect(headings).toEqual(["Account", "Language", "API", "Loading", "Memory", "About"]);
   });
 
-  it("shows the app version in the About app card at the bottom of settings", async () => {
+  it("shows the app version in the About card at the bottom of settings", async () => {
     const { container } = render(<App controller={controller} storageAvailable />);
     const view = within(container);
     fireEvent.click(await view.findByRole("button", { name: "Settings" }));
-    const about = view.getByRole("heading", { name: "About app" });
+    const about = view.getByRole("heading", { name: "About" });
     const card = about.closest(".MuiCard-root");
     expect(card).toBeTruthy();
     expect(within(card as HTMLElement).getByText(`Version: ${APP_VERSION}`)).toBeTruthy();
@@ -119,39 +145,81 @@ describe("locale", () => {
     expect(view.getByRole("heading", { name: "Memory" }).closest(".MuiCard-root")).not.toBe(card);
   });
 
-  it("lets the user pick a locale from a settings list with a trailing check", async () => {
+  it("lets the user pick a locale from a settings dropdown with soft flags and no ring", async () => {
     const view = within(render(<App controller={controller} storageAvailable />).container);
     fireEvent.click(await view.findByRole("button", { name: "Settings" }));
-    const list = view.getByRole("listbox", { name: "Language" });
-    const english = within(list).getByRole("option", { name: "English" });
-    const russian = within(list).getByRole("option", { name: "Русский" });
-    expect(english.getAttribute("aria-selected")).toBe("true");
-    expect(english.querySelector(".list-check")).toBeTruthy();
-    const englishMark = english.querySelector(".locale-mark");
-    const russianMark = russian.querySelector(".locale-mark");
-    expect(englishMark).toBeTruthy();
-    expect(russianMark).toBeTruthy();
-    expect(englishMark?.textContent).toBe("");
-    expect(russianMark?.textContent).toBe("");
-    const englishFlag = englishMark?.querySelector("svg[data-flag='gb']");
-    const russianFlag = russianMark?.querySelector("svg[data-flag='ru']");
-    expect(englishFlag).toBeTruthy();
-    expect(russianFlag).toBeTruthy();
+    expect(view.queryByRole("listbox", { name: "Language" })).toBeNull();
+    const select = view.getByRole("combobox", { name: "Language" });
+    expect(select.textContent).toContain("English");
+    expect(select.querySelector(".locale-mark")).toBeTruthy();
+    const closedFlag = select.querySelector("svg[data-flag='gb']");
+    expect(closedFlag?.querySelector("[data-part='frame']")).toBeNull();
+    expect(closedFlag?.querySelector("[data-part='soft']")?.getAttribute("opacity")).toBe("0.78");
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.locale-mark svg\s*\{[^}]*filter:\s*grayscale\(1\)/s);
+    expect(css).toMatch(/\.locale-mark::after\s*\{[^}]*mix-blend-mode:\s*color/s);
+    expect(css).toMatch(/\.locale-mark::after\s*\{[^}]*#64FFDA/s);
+    expect(css).toMatch(/\.locale-mark::after\s*\{[^}]*#03DAC6/s);
+    expect(css).toMatch(/\.locale-mark::after\s*\{[^}]*#018786/s);
+    fireEvent.mouseDown(select);
+    const menu = within(document.body).getByRole("listbox");
+    const english = within(menu).getByRole("option", { name: "English" });
+    const russian = within(menu).getByRole("option", { name: "Русский" });
+    expect(english.querySelector(".locale-mark")).toBeTruthy();
+    expect(russian.querySelector(".locale-mark")).toBeTruthy();
+    const englishFlag = english.querySelector("svg[data-flag='gb']");
+    const russianFlag = russian.querySelector("svg[data-flag='ru']");
     expect(englishFlag?.querySelector("[data-part='saltire']")).toBeTruthy();
     expect(englishFlag?.querySelector("[data-part='cross']")).toBeTruthy();
+    const saltireClip = englishFlag?.querySelector("clipPath path")?.getAttribute("d") ?? "";
+    expect(saltireClip).toMatch(/h-16/);
+    expect(englishFlag?.querySelector("[data-part='saltire-red']")?.getAttribute("stroke")).toBe("#c8102e");
     expect(russianFlag?.querySelectorAll("[data-part='band']")).toHaveLength(3);
-    expect(englishFlag?.querySelector("[data-part='frame']")).toBeTruthy();
-    expect(russianFlag?.querySelector("[data-part='frame']")).toBeTruthy();
     expect(englishFlag?.querySelector("[data-part='clip']")?.tagName.toLowerCase()).toBe("circle");
     expect(russianFlag?.querySelector("[data-part='clip']")?.tagName.toLowerCase()).toBe("circle");
-    expect(englishFlag?.querySelector("[data-part='frame']")?.tagName.toLowerCase()).toBe("circle");
-    expect(russianFlag?.querySelector("[data-part='frame']")?.tagName.toLowerCase()).toBe("circle");
-    expect(list.textContent).not.toMatch(/🇬🇧|🇷🇺/);
+    expect(englishFlag?.querySelector("[data-part='frame']")).toBeNull();
+    expect(russianFlag?.querySelector("[data-part='frame']")).toBeNull();
+    expect(englishFlag?.querySelector("[data-part='soft']")?.getAttribute("opacity")).toBe("0.78");
+    expect(russianFlag?.querySelector("[data-part='soft']")?.getAttribute("opacity")).toBe("0.78");
+    expect(menu.textContent).not.toMatch(/🇬🇧|🇷🇺/);
     fireEvent.click(russian);
     expect(localStorage.getItem("genre-box.locale")).toBe("ru");
+    expect((view.getByRole("button", { name: "Сохранить" }) as HTMLButtonElement).disabled).toBe(true);
     expect(view.getByRole("heading", { name: "Настройки" })).toBeTruthy();
     expect(view.getByRole("button", { name: "Главная" })).toBeTruthy();
-    expect(within(view.getByRole("listbox", { name: "Язык" })).getByRole("option", { name: "Русский" }).getAttribute("aria-selected")).toBe("true");
+    expect(view.getByRole("combobox").textContent).toContain("Русский");
+  });
+
+  it("spaces the language dropdown below the heading and paints it like a dialog", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.locale-select\.MuiFormControl-root\s*\{[^}]*margin-top:\s*8px/s);
+    expect(css).toMatch(/\.locale-select \.MuiOutlinedInput-root\s*\{[^}]*background:\s*#1E1E1E/s);
+    expect(css).toMatch(/\.locale-select \.MuiOutlinedInput-root\s*\{[^}]*background-image:\s*none/s);
+    expect(css).toMatch(/\.locale-select \.MuiOutlinedInput-notchedOutline\s*\{[^}]*border-color:\s*var\(--mui-palette-divider/s);
+    expect(css).toMatch(/\.locale-menu\.MuiPaper-root\s*\{[^}]*background:\s*#1E1E1E/s);
+    expect(css).toMatch(/\.locale-menu\.MuiPaper-root\s*\{[^}]*background-image:\s*none/s);
+    expect(css).toMatch(/\.locale-menu\.MuiPaper-root\s*\{[^}]*border:\s*1px solid var\(--mui-palette-divider/s);
+    const view = within(render(<App controller={controller} storageAvailable />).container);
+    fireEvent.click(await view.findByRole("button", { name: "Settings" }));
+    fireEvent.mouseDown(view.getByRole("combobox", { name: "Language" }));
+    expect(document.body.querySelector(".locale-menu.MuiPaper-root")).toBeTruthy();
+  });
+
+  it("uses a rounded dropdown icon and an outlined selected language row", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.locale-menu \.MuiList-root\s*\{[^}]*padding:\s*8px/s);
+    expect(css).toMatch(/\.locale-menu \.MuiMenuItem-root\s*\{[^}]*border-radius:\s*12px/s);
+    expect(css).toMatch(/\.locale-menu \.MuiMenuItem-root\.Mui-selected\s*\{[^}]*background:\s*transparent/s);
+    expect(css).toMatch(/:root\s*\{[^}]*--selection-border-width:\s*1px/s);
+    expect(css).toMatch(/\.locale-menu \.MuiMenuItem-root\.Mui-selected\s*\{[^}]*outline:\s*var\(--selection-border-width\) solid var\(--mui-palette-primary-main/s);
+    const view = within(render(<App controller={controller} storageAvailable />).container);
+    fireEvent.click(await view.findByRole("button", { name: "Settings" }));
+    const select = view.getByRole("combobox", { name: "Language" });
+    expect(select.parentElement?.querySelector("[data-symbol='expand_more']")).toBeTruthy();
+    expect(select.parentElement?.querySelector("[data-testid='ArrowDropDownIcon']")).toBeNull();
+    fireEvent.mouseDown(select);
+    const english = within(document.body).getByRole("option", { name: "English" });
+    expect(english.className).toMatch(/Mui-selected/);
   });
 
   it("restores a saved locale on the next visit", async () => {
@@ -165,5 +233,48 @@ describe("locale", () => {
     Object.defineProperty(navigator, "language", { configurable: true, value: "ru-RU" });
     const view = within(render(<App controller={controller} storageAvailable />).container);
     expect(await view.findByRole("heading", { name: "Исходный плейлист" })).toBeTruthy();
+  });
+
+  it("sets the document title from the locale catalog", () => {
+    applyLocale("en");
+    expect(document.title).toBe(en.appName);
+    applyLocale("ru");
+    expect(document.title).toBe(ru.appName);
+  });
+
+  it("shows the saved-tracks playlist and mock account in the active locale", async () => {
+    const localized = {
+      ...controller,
+      brand: {
+        ...testBrand,
+        get name() {
+          return text.mock.label;
+        },
+      },
+      async getAccount() {
+        return { providerId: "mock", providerLabel: text.mock.label, userLabel: text.mock.user };
+      },
+      async listPlaylists() {
+        return [{ id: "saved-tracks", name: text.library.savedTracks, description: "", trackCount: 3, canAddTracks: false }];
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={localized} storageAvailable />).container);
+    expect(await view.findByRole("option", { name: /Liked Songs/ })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Settings" }));
+    fireEvent.mouseDown(view.getByRole("combobox", { name: "Language" }));
+    fireEvent.click(within(document.body).getByRole("option", { name: "Русский" }));
+    expect(view.getAllByText("Тестовая библиотека: Тестовый слушатель").length).toBeGreaterThan(0);
+    fireEvent.click(view.getByRole("button", { name: "Главная", hidden: true }));
+    expect(await view.findByRole("option", { name: /Любимые треки/ })).toBeTruthy();
+    expect(view.queryByRole("option", { name: /Liked Songs/ })).toBeNull();
+  });
+
+  it("names languages from the active locale catalog", async () => {
+    const view = within(render(<App controller={controller} storageAvailable />).container);
+    fireEvent.click(await view.findByRole("button", { name: "Settings" }));
+    fireEvent.mouseDown(view.getByRole("combobox", { name: "Language" }));
+    const menu = within(document.body).getByRole("listbox");
+    expect(within(menu).getByRole("option", { name: en.locales.en })).toBeTruthy();
+    expect(within(menu).getByRole("option", { name: en.locales.ru })).toBeTruthy();
   });
 });

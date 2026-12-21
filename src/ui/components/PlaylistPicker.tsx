@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import CheckRounded from "@mui/icons-material/CheckRounded";
-import GridViewRounded from "@mui/icons-material/GridViewRounded";
-import FormatListBulletedRounded from "@mui/icons-material/FormatListBulletedRounded";
+import { SymbolIcon } from "./SymbolIcon";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
@@ -11,7 +9,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { LibraryBrand, PlaylistSummary } from "../../library/types";
 import { LAYOUT_KEY } from "../../preferences/keys";
-import { text } from "../../text";
+import { playlistNameFor, text } from "../../text";
 import { drawCoverDisc } from "../waitFigures";
 import { SourceLink } from "./Credit";
 import { EmptyList } from "./EmptyList";
@@ -31,7 +29,7 @@ function readLayout(storage: Storage): Layout {
 function CheckMark() {
   return (
     <span className="list-check" aria-hidden="true">
-      <CheckRounded />
+      <SymbolIcon name="check" />
     </span>
   );
 }
@@ -59,7 +57,7 @@ function Cover({ playlist }: { playlist: PlaylistSummary }) {
         <img className="cover" src={playlist.imageUrl} alt="" loading="lazy" />
       ) : (
         <span className="cover cover-empty" aria-hidden="true">
-          {playlist.name.trim().charAt(0).toUpperCase()}
+          {playlistNameFor(playlist).trim().charAt(0).toUpperCase()}
         </span>
       )}
     </span>
@@ -89,7 +87,7 @@ export function PlaylistPicker(props: {
   const firstPage = useRef(true);
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return needle ? props.playlists.filter((playlist) => playlist.name.toLowerCase().includes(needle)) : props.playlists;
+    return needle ? props.playlists.filter((playlist) => playlistNameFor(playlist).toLowerCase().includes(needle)) : props.playlists;
   }, [props.playlists, query]);
   const pageCount = Math.max(1, Math.ceil(shown.length / PLAYLIST_PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
@@ -119,7 +117,12 @@ export function PlaylistPicker(props: {
         label={text.playlists.searchLabel}
         type="search"
         value={query}
-        helperText={text.playlists.searchHint}
+        helperText={(
+          <span className="search-hint">
+            <SymbolIcon name="search" />
+            {text.playlists.searchHint}
+          </span>
+        )}
         disabled={props.disabled}
         fullWidth
         onChange={(event) => {
@@ -134,7 +137,7 @@ export function PlaylistPicker(props: {
           aria-label={layout === "grid" ? text.playlists.showAsList : text.playlists.showAsGrid}
           onClick={toggleLayout}
         >
-          {layout === "grid" ? <FormatListBulletedRounded /> : <GridViewRounded />}
+          {layout === "grid" ? <SymbolIcon name="grid_view" /> : <SymbolIcon name="format_list_bulleted" />}
         </IconButton>
       </Box>
       {shown.length === 0 ? null : (
@@ -161,10 +164,11 @@ export function PlaylistPicker(props: {
               >
                 <Cover playlist={playlist} />
                 <span className="list-main">
-                  <span className="list-title" title={playlist.name}>{playlist.name}</span>
+                  <span className="list-title" title={playlistNameFor(playlist)}>{playlistNameFor(playlist)}</span>
                   {playlist.trackCount !== null ? (
                     <span className="list-meta">{text.playlists.tracks(playlist.trackCount)}</span>
                   ) : null}
+                  <SourceLink brand={props.brand} kind="playlist" id={playlist.id} />
                 </span>
                 {playlist.id === props.value ? <CheckMark /> : null}
               </li>
@@ -191,7 +195,6 @@ export function PlaylistPicker(props: {
           </Button>
         </nav>
       ) : null}
-      {props.value ? <SourceLink brand={props.brand} kind="playlist" id={props.value} /> : null}
     </Box>
   );
   return (

@@ -45,12 +45,17 @@ describe("PlaylistPicker layout", () => {
     const toolbar = first.getByText("2 playlists").closest(".list-toolbar");
     expect(toolbar).toBeTruthy();
     expect(toolbar?.contains(first.getByRole("button", { name: "Show as a grid" }))).toBe(true);
+    expect(first.getByRole("button", { name: "Show as a grid" }).querySelector("[data-symbol='format_list_bulleted']")).toBeTruthy();
     expect(toolbar?.compareDocumentPosition(first.getByRole("listbox"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(first.getByText("Matches part of a name.")).toBeTruthy();
+    expect(first.getByText("Type part of a playlist name.")).toBeTruthy();
+    const hint = first.getByText("Type part of a playlist name.");
+    expect(hint.querySelector("[data-symbol='search']")).toBeTruthy();
+    expect(first.getByLabelText("Search playlists").closest(".MuiInputBase-root")?.querySelector("[data-symbol='search']")).toBeNull();
     expect(rendered.container.querySelector("img")?.getAttribute("src")).toBe("https://images.example/a");
     expect(first.getByText("J")).toBeTruthy();
     fireEvent.click(first.getByRole("button", { name: "Show as a grid" }));
     expect(first.getByRole("listbox").className).toContain("is-grid");
+    expect(first.getByRole("button", { name: "Show as a list" }).querySelector("[data-symbol='grid_view']")).toBeTruthy();
     expect(saved.getItem("genre-box.playlist-layout")).toBe("grid");
 
     const again = within(
@@ -99,6 +104,25 @@ describe("PlaylistPicker layout", () => {
     expect(ringBox.h).toBeLessThan(sleeveBox.h);
     expect(liked.querySelector(".cover-empty")).toBeNull();
     expect(view.getByRole("option", { name: /Jazz/ }).querySelector(".cover-empty")?.textContent).toBe("J");
+  });
+
+  it("outlines the chosen playlist in list layout without a lighter fill", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.list:not\(\.is-grid\) \.list-item\[aria-selected="true"\]\s*\{[^}]*background:\s*transparent/s);
+    expect(css).toMatch(/\.list:not\(\.is-grid\) \.list-item\[aria-selected="true"\]\s*\{[^}]*outline:\s*var\(--selection-border-width\) solid var\(--mui-palette-primary-main/s);
+    expect(css).toMatch(/\.list:not\(\.is-grid\) \.list-item\[aria-selected="true"\]\s*\{[^}]*outline-offset:\s*calc\(-1 \* var\(--selection-border-width\)\)/s);
+    expect(css).not.toMatch(/\.list-item\[aria-selected="true"\]\s*\{[^}]*background:\s*var\(--mui-palette-action-selected/s);
+    expect(css).toMatch(/\.list:not\(\.is-grid\)\s*\{[^}]*padding:\s*8px/s);
+    expect(css).toMatch(/\.list:not\(\.is-grid\) \.list-item\s*\{[^}]*border-radius:\s*12px/s);
+  });
+
+  it("draws the grid selection border above the playlist cover", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.list\.is-grid \.list-item\[aria-selected="true"\]::after\s*\{[^}]*border:\s*var\(--selection-border-width\) solid/s);
+    expect(css).toMatch(/\.list\.is-grid \.list-item\[aria-selected="true"\]::after\s*\{[^}]*z-index:\s*[1-9]/s);
+    expect(css).toMatch(/\.list\.is-grid \.list-item\[aria-selected="true"\]::after\s*\{[^}]*pointer-events:\s*none/s);
+    expect(css).toMatch(/\.list\.is-grid \.list-check\s*\{[^}]*z-index:\s*[2-9]/s);
+    expect(css).not.toMatch(/\.list\.is-grid \.list-item\[aria-selected="true"\]\s*\{[^}]*outline-offset:\s*-2px/s);
   });
 
   it("marks the chosen playlist with the same check in list and grid", () => {
@@ -153,5 +177,39 @@ describe("PlaylistPicker layout", () => {
     expect(view.getByRole("img", { name: "An open empty record crate" }).closest(".empty-list")).toBeTruthy();
     expect(view.queryByRole("listbox")).toBeNull();
     expect(view.getByLabelText("Search playlists")).toBeTruthy();
+  });
+
+  it("offers a library link on each playlist in the list and the grid", () => {
+    const view = within(
+      render(<PlaylistPicker brand={testBrand} playlists={playlists} value="" onChange={() => {}} storage={storage()} />).container,
+    );
+    expect(view.getAllByRole("link", { name: /Open Example Library/ })).toHaveLength(2);
+    expect(view.getAllByRole("link", { name: /Open Example Library/ })[0]?.getAttribute("href")).toBe("https://library.example/playlist/a");
+    fireEvent.click(view.getByRole("button", { name: "Show as a grid" }));
+    expect(view.getAllByRole("link", { name: /Open Example Library/ })).toHaveLength(2);
+  });
+
+  it("turns delivered playlist covers black-and-white, then tints them with the accent colors", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/img\.cover\s*\{[^}]*filter:\s*grayscale\(1\)/s);
+    expect(css).toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after\s*\{[^}]*mix-blend-mode:\s*color/s);
+    expect(css).toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after\s*\{[^}]*#64FFDA/s);
+    expect(css).toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after\s*\{[^}]*#03DAC6/s);
+    expect(css).toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after\s*\{[^}]*#018786/s);
+    const view = within(
+      render(<PlaylistPicker brand={testBrand} playlists={playlists} value="" onChange={() => {}} storage={storage()} />).container,
+    );
+    expect(view.getByRole("option", { name: /Post Punk/ }).querySelector("img.cover")).toBeTruthy();
+  });
+
+  it("sizes a list cover to the title and the library link", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.list:not\(\.is-grid\) \.list-item\s*\{[^}]*align-items:\s*stretch/s);
+    expect(css).toMatch(/\.list-item\s*\{[^}]*padding:\s*8px;/s);
+    expect(css).toMatch(/\.list:not\(\.is-grid\) \.cover-frame\s*\{[^}]*width:\s*96px/s);
+    expect(css).toMatch(/\.list:not\(\.is-grid\) \.cover-frame\s*\{[^}]*height:\s*96px/s);
+    expect(css).toMatch(/\.list:not\(\.is-grid\) \.list-main\s*\{[^}]*min-height:\s*96px/s);
+    expect(css).toMatch(/\.list:not\(\.is-grid\) \.list-main\s*\{[^}]*align-content:\s*space-between/s);
+    expect(css).toMatch(/\.search-hint\s*\{[^}]*color:\s*inherit/s);
   });
 });

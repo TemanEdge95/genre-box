@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SymbolIcon } from "./SymbolIcon";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
@@ -52,7 +53,7 @@ export function ExcludedTags(props: { storage?: Storage; disabled?: boolean; hid
                 ))}
               </Box>
             ) : null}
-            <Box className="add-tag">
+            <Box className="add-tag is-inline">
               <TextField
                 label={text.plan.addTagLabel}
                 value={custom}
@@ -68,7 +69,7 @@ export function ExcludedTags(props: { storage?: Storage; disabled?: boolean; hid
                   }
                 }}
               />
-              <Button variant="outlined" disabled={props.disabled} onClick={add}>{text.actions.addTag}</Button>
+              <Button variant="outlined" disabled={props.disabled} startIcon={<SymbolIcon name="add" />} onClick={add}>{text.actions.add}</Button>
             </Box>
           </div>
         </CardContent>

@@ -34,11 +34,15 @@ describe("app version", () => {
     expect(pkg.scripts.preview).not.toMatch(/bump/);
   });
 
-  it("builds the public Pages app without the Discogs key or secret", async () => {
+  it("builds every production app without the Discogs key or secret", async () => {
     const pkg = JSON.parse(await readFile("package.json", "utf8")) as { scripts: Record<string, string> };
-    expect(pkg.scripts.pages).toMatch(/VITE_DISCOGS_KEY=/);
-    expect(pkg.scripts.pages).toMatch(/VITE_DISCOGS_SECRET=/);
-    expect(pkg.scripts.pages).toMatch(/vite build/);
+    for (const name of ["build", "release", "mobile", "pages", "github"]) {
+      expect(pkg.scripts[name]).toMatch(/VITE_DISCOGS_KEY=/);
+      expect(pkg.scripts[name]).toMatch(/VITE_DISCOGS_SECRET=/);
+      expect(pkg.scripts[name]).toMatch(/vite build/);
+    }
+    expect(pkg.scripts.dev).not.toMatch(/VITE_DISCOGS_KEY=/);
+    expect(pkg.scripts["dev-mock"]).not.toMatch(/VITE_DISCOGS_KEY=/);
   });
 
   it("builds the GitHub Pages app under /genre-box/ without the Discogs key or secret", async () => {
@@ -58,5 +62,13 @@ describe("app version", () => {
     expect(build).toBeGreaterThan(bump);
     expect(workflow).toMatch(/\[skip ci\]/);
     expect(workflow).toMatch(/git push/);
+    expect(workflow).toMatch(/VITE_DISCOGS_KEY=/);
+    expect(workflow).toMatch(/VITE_DISCOGS_SECRET=/);
+  });
+
+  it("does not ship a default library client ID", async () => {
+    const source = await readFile("src/library/spotify/library.ts", "utf8");
+    expect(source).not.toMatch(/DEFAULT_CLIENT_ID/);
+    expect(source).toMatch(/storage\.getItem\(CLIENT_KEY\) \?\? ""/);
   });
 });

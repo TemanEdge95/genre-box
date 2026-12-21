@@ -77,9 +77,9 @@ describe("CompareView", () => {
     );
     expect(ask.getByRole("heading", { name: "Ada" })).toBeTruthy();
     expect(ask.queryByRole("heading", { name: "Bea" })).toBeNull();
-    const tabs = ask.getAllByRole("button").filter((button) => /^(ask|skipped|ready) /.test(button.getAttribute("aria-label") ?? ""));
-    expect(tabs.map((button) => button.getAttribute("aria-label"))).toEqual(["ask 1", "skipped 1", "ready 0"]);
-    expect(tabs[0]?.querySelector(".choice-label")?.textContent).toBe("ask");
+    const tabs = ask.getAllByRole("button").filter((button) => /^(Ask|Skipped|Ready|Creates) /.test(button.getAttribute("aria-label") ?? ""));
+    expect(tabs.map((button) => button.getAttribute("aria-label"))).toEqual(["Ask 1", "Skipped 1", "Ready 0", "Creates 0"]);
+    expect(tabs[0]?.querySelector(".choice-label")?.textContent).toBe("Ask");
     expect(tabs[0]?.querySelector(".choice-count")?.textContent).toBe("1");
     expect([...(tabs[0]?.querySelector(".choice-copy")?.children ?? [])].map((node) => node.className)).toEqual(["choice-count", "choice-label"]);
 
@@ -296,7 +296,7 @@ describe("CompareView", () => {
 
   it("shows the empty view on every compare tab that has nothing in it", () => {
     const emptyReview: CompareReview = { groups: [], choices: {} };
-    for (const filter of ["ask", "skipped", "ready"] as const) {
+    for (const filter of ["ask", "skipped", "ready", "creates"] as const) {
       const others = render(
         <CompareView
           review={review}
@@ -335,5 +335,318 @@ describe("CompareView", () => {
       expect(empty.container.querySelector(".track-card")).toBeNull();
       cleanup();
     }
+  });
+
+  it("puts additional playlist choices under the existing cards and above Skip and Save", async () => {
+    const view = within(
+      render(
+        <CompareView
+          review={review}
+          brand={testBrand}
+          filter="ask"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          busy={false}
+        />,
+      ).container,
+    );
+    const card = view.getByRole("heading", { name: "Ada" }).closest(".track-card") as HTMLElement;
+    const sides = card.querySelector(".compare-sides");
+    const divider = card.querySelector(".compare-choices-divider");
+    const title = view.getByText("Other choices");
+    const add = view.getByRole("button", { name: "Add" });
+    const actionsDivider = card.querySelector(".compare-actions-divider");
+    const actions = card.querySelector(".actions");
+    const skip = view.getByRole("button", { name: "Skip" });
+    expect(sides?.nextElementSibling).toBe(divider);
+    expect(divider?.nextElementSibling).toBe(title);
+    expect(title.nextElementSibling?.classList.contains("compare-sides")).toBe(true);
+    expect(add.classList.contains("compare-add")).toBe(true);
+    expect(add.nextElementSibling).toBe(actionsDivider);
+    expect(actionsDivider?.nextElementSibling).toBe(actions);
+    expect(add.compareDocumentPosition(skip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(title.className).toBe(view.getByText("In 2 playlists").className);
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.compare-add\.MuiButton-root\s*\{[^}]*width:\s*100%/s);
+  });
+
+  it("lays created playlist choices out in the same grid as the existing playlist cards", async () => {
+    const view = within(
+      render(
+        <CompareView
+          review={{
+            ...review,
+            creates: [
+              { key: "create-1", name: "My playlist 1", tags: ["#archive1"] },
+              { key: "create-2", name: "AAA", tags: [] },
+            ],
+          }}
+          brand={testBrand}
+          filter="ask"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          busy={false}
+        />,
+      ).container,
+    );
+    const card = view.getByRole("heading", { name: "Ada" }).closest(".track-card") as HTMLElement;
+    const grids = card.querySelectorAll(".compare-sides");
+    expect(grids).toHaveLength(2);
+    const created = view.getByRole("radio", { name: "My playlist 1" }).closest(".compare-side") as HTMLElement;
+    const other = view.getByRole("radio", { name: "AAA" }).closest(".compare-side") as HTMLElement;
+    expect(grids[1]?.contains(created)).toBe(true);
+    expect(grids[1]?.contains(other)).toBe(true);
+    expect(created.className).toBe(view.getByRole("radio", { name: "Post Punk" }).closest(".compare-side")?.className);
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.compare-sides\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(14rem,\s*1fr\)\)/s);
+    expect(css).toMatch(/\.compare-sides\s*\{[^}]*gap:\s*16px/s);
+  });
+
+  it("opens a selected draft card from Add and keeps Add visible but disabled", () => {
+    const view = within(
+      render(
+        <CompareView
+          review={review}
+          brand={testBrand}
+          filter="ask"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          busy={false}
+        />,
+      ).container,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Add" }));
+    const add = view.getByLabelText("Playlist name").closest(".track-card")?.querySelector(".compare-add") as HTMLButtonElement;
+    expect(add.querySelector("[data-symbol='add']")).toBeTruthy();
+    expect(add.disabled).toBe(true);
+    const draft = view.getByLabelText("Playlist name").closest(".compare-side") as HTMLElement;
+    expect(draft.classList.contains("is-chosen")).toBe(true);
+    expect((view.getByRole("radio", { name: "New playlist" }) as HTMLInputElement).checked).toBe(true);
+    expect(view.getByLabelText("Genre name")).toBeTruthy();
+    expect(add.compareDocumentPosition(draft) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+
+  it("saves a new playlist choice and lists it on the creates tab", async () => {
+    const created: Array<{ artistId: string; name: string; tags: string[] }> = [];
+    const view = within(
+      render(
+        <CompareView
+          review={{ ...review, playlistNames: ["Post Punk", "Rock"] }}
+          brand={testBrand}
+          filter="ask"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          onCreate={(artistId, playlist) => {
+            created.push({ artistId, name: playlist.name, tags: playlist.tags });
+            return true;
+          }}
+          busy={false}
+        />,
+      ).container,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Add" }));
+    fireEvent.change(view.getByLabelText("Playlist name"), { target: { value: "My playlist 1" } });
+    fireEvent.change(view.getByLabelText("Genre name"), { target: { value: "archive1" } });
+    fireEvent.click(within(view.getByLabelText("Genre name").closest(".add-tag") as HTMLElement).getByRole("button", { name: "Add" }));
+    fireEvent.click(view.getByRole("button", { name: "Save choice" }));
+    await waitFor(() => expect(created).toEqual([{ artistId: "ada", name: "My playlist 1", tags: ["#archive1"] }]));
+  });
+
+  it("refuses a playlist name that already exists in the library", () => {
+    const created: string[] = [];
+    const view = within(
+      render(
+        <CompareView
+          review={{ ...review, playlistNames: ["Post Punk", "Rock"] }}
+          brand={testBrand}
+          filter="ask"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          onCreate={(_artistId, playlist) => {
+            created.push(playlist.name);
+            return true;
+          }}
+          busy={false}
+        />,
+      ).container,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Add" }));
+    fireEvent.change(view.getByLabelText("Playlist name"), { target: { value: "Post Punk" } });
+    fireEvent.click(view.getByRole("button", { name: "Save choice" }));
+    expect(created).toEqual([]);
+    expect(view.getByText("A playlist with this name already exists.")).toBeTruthy();
+  });
+
+  it("offers a playlist created in this compare and shows it on the creates tab", () => {
+    const chosen: Array<[string, string]> = [];
+    const withCreate: CompareReview = {
+      ...review,
+      creates: [{ key: "create-1", name: "My playlist 1", tags: ["#archive1", "#archive2"] }],
+    };
+    const ask = within(
+      render(
+        <CompareView
+          review={withCreate}
+          brand={testBrand}
+          filter="ask"
+          onFilter={() => {}}
+          onChoose={(artistId, choice) => chosen.push([artistId, choice])}
+          busy={false}
+        />,
+      ).container,
+    );
+    fireEvent.click(ask.getByRole("radio", { name: "My playlist 1" }));
+    fireEvent.click(ask.getByRole("button", { name: "Save choice" }));
+    expect(chosen).toEqual([]);
+    const creates = within(
+      render(
+        <CompareView
+          review={withCreate}
+          brand={testBrand}
+          filter="creates"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          busy={false}
+        />,
+      ).container,
+    );
+    expect(creates.getByRole("heading", { name: "Playlists to create" })).toBeTruthy();
+    expect(creates.getByDisplayValue("My playlist 1")).toBeTruthy();
+    expect(creates.getByText("#archive1")).toBeTruthy();
+    expect(creates.getByText("#archive2")).toBeTruthy();
+    expect(creates.queryByRole("heading", { name: "Ada" })).toBeNull();
+  });
+
+  it("lets a created playlist be edited on the creates tab", () => {
+    const updates: Array<{ key: string; name: string; tags: string[] }> = [];
+    const view = within(
+      render(
+        <CompareView
+          review={{
+            ...review,
+            playlistNames: ["Post Punk", "Rock"],
+            creates: [{ key: "create-1", name: "My playlist 1", tags: ["#archive1"] }],
+          }}
+          brand={testBrand}
+          filter="creates"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          onUpdateCreate={(key, playlist) => {
+            updates.push({ key, name: playlist.name, tags: playlist.tags });
+            return true;
+          }}
+          busy={false}
+        />,
+      ).container,
+    );
+    fireEvent.change(view.getByLabelText("Playlist name for My playlist 1"), { target: { value: "Night mix" } });
+    fireEvent.blur(view.getByLabelText("Playlist name for My playlist 1"));
+    fireEvent.click(view.getByRole("button", { name: "Remove #archive1" }));
+    fireEvent.change(view.getByLabelText("Genre name"), { target: { value: "archive2" } });
+    fireEvent.click(view.getByRole("button", { name: "Add" }));
+    expect(updates).toEqual([
+      { key: "create-1", name: "Night mix", tags: ["#archive1"] },
+      { key: "create-1", name: "Night mix", tags: [] },
+      { key: "create-1", name: "Night mix", tags: ["#archive2"] },
+    ]);
+  });
+
+  it("shows a renamed and retagged create on the ask tab", () => {
+    const view = render(
+      <CompareView
+        review={{
+          ...review,
+          creates: [{ key: "create-1", name: "My playlist 1", tags: ["#archive1"] }],
+        }}
+        brand={testBrand}
+        filter="ask"
+        onFilter={() => {}}
+        onChoose={() => {}}
+        busy={false}
+      />,
+    );
+    view.rerender(
+      <CompareView
+        review={{
+          ...review,
+          creates: [{ key: "create-1", name: "Night mix", tags: ["#archive2"] }],
+        }}
+        brand={testBrand}
+        filter="ask"
+        onFilter={() => {}}
+        onChoose={() => {}}
+        busy={false}
+      />,
+    );
+    const ask = within(view.container);
+    expect(ask.getByRole("radio", { name: "Night mix" })).toBeTruthy();
+    expect(ask.getByText("#archive2")).toBeTruthy();
+    expect(ask.queryByRole("radio", { name: "My playlist 1" })).toBeNull();
+    expect(ask.queryByText("#archive1")).toBeNull();
+  });
+
+  it("removes a created playlist from the creates tab", () => {
+    const removed: string[] = [];
+    const view = within(
+      render(
+        <CompareView
+          review={{
+            ...review,
+            creates: [{ key: "create-1", name: "My playlist 1", tags: ["#archive1"] }],
+          }}
+          brand={testBrand}
+          filter="creates"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          onRemoveCreate={(key) => removed.push(key)}
+          busy={false}
+        />,
+      ).container,
+    );
+    const remove = view.getByRole("button", { name: "Remove My playlist 1" });
+    expect(remove.querySelector(".MuiButton-startIcon")).toBeTruthy();
+    expect(remove.querySelector("[data-symbol='delete']")).toBeTruthy();
+    fireEvent.click(remove);
+    expect(removed).toEqual(["create-1"]);
+  });
+
+  it("anchors the creates-tab remove button to the bottom of its card", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.compare-remove\.MuiButton-root\s*\{[^}]*margin-top:\s*auto/s);
+  });
+
+  it("gives creates-tab playlist cards extra space above the name field", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.compare-side\.is-create-editor\s*\{[^}]*padding-top:\s*20px/s);
+  });
+
+  it("lays creates-tab playlist cards out in the same grid as the compare playlist cards", async () => {
+    const view = within(
+      render(
+        <CompareView
+          review={{
+            ...review,
+            creates: [
+              { key: "create-1", name: "My playlist 1", tags: ["#archive1"] },
+              { key: "create-2", name: "AAA", tags: ["#bbb"] },
+            ],
+          }}
+          brand={testBrand}
+          filter="creates"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          busy={false}
+        />,
+      ).container,
+    );
+    const grid = view.getByRole("heading", { name: "Playlists to create" }).parentElement?.querySelector(".compare-sides");
+    const first = view.getByDisplayValue("My playlist 1").closest(".compare-side") as HTMLElement;
+    const second = view.getByDisplayValue("AAA").closest(".compare-side") as HTMLElement;
+    expect(grid?.contains(first)).toBe(true);
+    expect(grid?.contains(second)).toBe(true);
+    expect(first.classList.contains("compare-side")).toBe(true);
+    expect(second.classList.contains("compare-side")).toBe(true);
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.compare-sides\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(14rem,\s*1fr\)\)/s);
   });
 });

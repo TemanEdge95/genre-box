@@ -1,5 +1,6 @@
 /** Keys for choices that travel with an export, so another device can resume. */
 export const LAYOUT_KEY = "genre-box.playlist-layout";
+export const DATA_LAYOUT_KEY = "genre-box.data-layout";
 export const LOCALE_KEY = "genre-box.locale";
 export const TUTORIAL_KEY = "genre-box.how-it-works-seen";
 export const EXCLUDED_KEY = "genre-box.excluded-tags";
@@ -8,3 +9,5 @@ export const LEGACY_EXCLUDED_KEY = "genre-box.compare-excluded-tags";
 export const DRAFT_KEY = "genre-box.draft";
 export const COMPARE_KEY = "genre-box.compare-draft";
 export const PLAYLIST_CACHE_KEY = "genre-box.playlists";
+export const PLAYLIST_ITEMS_KEY = "genre-box.playlist-items";
+export const LIGHT_LOADS_KEY = "genre-box.light-loads";

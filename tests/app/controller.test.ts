@@ -406,4 +406,192 @@ describe("createController confirmCompare", () => {
     expect(retried.failed).toEqual([]);
     expect(sources.get("ada")?.playlistTags).toEqual(["#post_punk"]);
   });
+
+  it("merges compare playlists that will be created with the same name", async () => {
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => playlists,
+        getItems: async (id: string) => itemsFor(id),
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: sourceMemory([]).memory as never,
+      tutorialStorage: storage(),
+    });
+    await controller.compare([]);
+    expect(controller.createComparePlaylist("ada", { name: "My playlist 1", tags: ["#archive1", "#archive2"] })).not.toBe(false);
+    expect(controller.createComparePlaylist("bea", { name: " my playlist 1 ", tags: ["#archive3"] })).not.toBe(false);
+    const review = await controller.loadCompare();
+    expect(review?.creates).toEqual([
+      { key: review?.creates?.[0]?.key, name: "My playlist 1", tags: ["#archive1", "#archive2", "#archive3"] },
+    ]);
+    expect(review?.choices).toEqual({ ada: review?.creates?.[0]?.key, bea: review?.creates?.[0]?.key });
+  });
+
+  it("updates a compare playlist that will be created", async () => {
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => playlists,
+        getItems: async (id: string) => itemsFor(id),
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: sourceMemory([]).memory as never,
+      tutorialStorage: storage(),
+    });
+    await controller.compare([]);
+    expect(controller.createComparePlaylist("ada", { name: "My playlist 1", tags: ["#archive1"] })).not.toBe(false);
+    const key = (await controller.loadCompare())?.creates?.[0]?.key;
+    expect(controller.updateComparePlaylist(key!, { name: "Night mix", tags: [] })).not.toBe(false);
+    expect((await controller.loadCompare())?.creates).toEqual([
+      { key, name: "Night mix", tags: [] },
+    ]);
+    expect(controller.updateComparePlaylist(key!, { name: "Post Punk", tags: ["#archive1"] })).toBe(false);
+    expect((await controller.loadCompare())?.creates).toEqual([
+      { key, name: "Night mix", tags: [] },
+    ]);
+  });
+
+  it("returns artists to ask, skipped, or ready when a created playlist is removed", async () => {
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => playlists,
+        getItems: async (id: string) => itemsFor(id),
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: sourceMemory([]).memory as never,
+      tutorialStorage: storage(),
+    });
+    await controller.compare([]);
+    controller.chooseArtist("bea", "skip");
+    expect(controller.createComparePlaylist("ada", { name: "My playlist 1", tags: ["#archive1"] })).not.toBe(false);
+    const key = (await controller.loadCompare())?.creates?.[0]?.key;
+    controller.chooseArtist("bea", key!);
+    expect((await controller.loadCompare())?.choices).toEqual({ ada: key, bea: key });
+    expect(controller.removeComparePlaylist(key!)).not.toBe(false);
+    expect((await controller.loadCompare())?.creates).toEqual([]);
+    expect((await controller.loadCompare())?.choices).toEqual({ bea: "skip" });
+
+    controller.chooseArtist("ada", "post");
+    expect(controller.createComparePlaylist("ada", { name: "Night mix", tags: [] })).not.toBe(false);
+    const next = (await controller.loadCompare())?.creates?.[0]?.key;
+    expect(controller.removeComparePlaylist(next!)).not.toBe(false);
+    expect((await controller.loadCompare())?.choices).toEqual({ ada: "post", bea: "skip" });
+  });
+
+  it("refuses a compare playlist name that already exists in the library", async () => {
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => playlists,
+        getItems: async (id: string) => itemsFor(id),
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: sourceMemory([]).memory as never,
+      tutorialStorage: storage(),
+    });
+    await controller.compare([]);
+    expect(controller.createComparePlaylist("ada", { name: "Post Punk", tags: ["#archive1"] })).toBe(false);
+    expect((await controller.loadCompare())?.creates).toEqual([]);
+  });
+});
+
+describe("createController genre tags", () => {
+  it("saves edited genre tags and keeps the weights of tags that stay", async () => {
+    const sources = new Map([["ada", {
+      providerId: "library",
+      artistId: "ada",
+      artistName: "Ada",
+      playlistTags: ["#punk_rock"],
+      sourceTags: [{ tag: "#gothic_rock", weight: 2 }, { tag: "#post_punk", weight: 4 }],
+      updatedAt: "t",
+    }]]);
+    const controller = createController({
+      library: library(),
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {
+        getArtistSource: async (_provider: string, id: string) => sources.get(id) ?? null,
+        saveArtistSource: async (record: { artistId: string }) => void sources.set(record.artistId, record as never),
+      } as never,
+      tutorialStorage: storage(),
+    });
+    await controller.saveArtistGenres([{ artistId: "ada", tags: ["#post_punk", "#darkwave"] }]);
+    expect(sources.get("ada")).toMatchObject({
+      playlistTags: ["#punk_rock"],
+      sourceTags: [{ tag: "#darkwave", weight: 1 }, { tag: "#post_punk", weight: 4 }],
+    });
+  });
+
+  it("adds an artist that is not already saved", async () => {
+    const sources = new Map<string, {
+      providerId: string;
+      artistId: string;
+      artistName: string;
+      playlistTags: string[];
+      sourceTags: Array<{ tag: string; weight: number }>;
+      updatedAt: string;
+    }>();
+    const controller = createController({
+      library: library(),
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {
+        getArtistSource: async (_provider: string, id: string) => sources.get(id) ?? null,
+        saveArtistSource: async (record: { artistId: string }) => void sources.set(record.artistId, record as never),
+        exportAll: async () => ({
+          version: 1 as const,
+          artistTags: [],
+          groupTags: [],
+          trackTags: [],
+          artistSources: [...sources.values()],
+        }),
+      } as never,
+      tutorialStorage: storage(),
+    });
+    expect(await controller.addArtist({ name: "  Ploho  ", tags: ["post_punk", "#darkwave"] })).toBe(true);
+    const saved = [...sources.values()];
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      artistName: "Ploho",
+      playlistTags: [],
+      sourceTags: [{ tag: "#darkwave", weight: 1 }, { tag: "#post_punk", weight: 1 }],
+    });
+    expect(saved[0]?.artistId).toBeTruthy();
+  });
+
+  it("does not add an artist whose name is already saved", async () => {
+    const sources = new Map([["ada", {
+      providerId: "library",
+      artistId: "ada",
+      artistName: "Ploho",
+      playlistTags: ["#post_punk"],
+      sourceTags: [{ tag: "#post_punk", weight: 2 }],
+      updatedAt: "t",
+    }]]);
+    const controller = createController({
+      library: library(),
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {
+        getArtistSource: async (_provider: string, id: string) => sources.get(id) ?? null,
+        saveArtistSource: async (record: { artistId: string }) => void sources.set(record.artistId, record as never),
+        exportAll: async () => ({
+          version: 1 as const,
+          artistTags: [],
+          groupTags: [],
+          trackTags: [],
+          artistSources: [...sources.values()],
+        }),
+      } as never,
+      tutorialStorage: storage(),
+    });
+    expect(await controller.addArtist({ name: " ploho ", tags: ["#coldwave"] })).toBe(false);
+    expect([...sources.values()]).toEqual([{
+      providerId: "library",
+      artistId: "ada",
+      artistName: "Ploho",
+      playlistTags: ["#post_punk"],
+      sourceTags: [{ tag: "#post_punk", weight: 2 }],
+      updatedAt: "t",
+    }]);
+  });
 });

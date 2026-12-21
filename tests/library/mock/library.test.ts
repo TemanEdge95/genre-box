@@ -96,7 +96,7 @@ describe("mock library", () => {
     const storage = memoryStorage();
     const first = createMockLibrary({ storage, sleep: async () => {}, reload: () => {} });
     storage.setItem("genre-box.mock.signed-in", "1");
-    const created = await first.createPlaylist({ name: "Cold Wave", description: "Music tracks of a specific genre(-s): #cold_wave", isPublic: false });
+    const created = await first.createPlaylist({ name: "Cold Wave", description: "Tracks for these genres: #cold_wave", isPublic: false });
     await first.addTracks(created.id, ["molchat-1"]);
     const second = createMockLibrary({ storage, sleep: async () => {}, reload: () => {} });
     expect((await second.listPlaylists()).some((playlist) => playlist.id === created.id)).toBe(true);

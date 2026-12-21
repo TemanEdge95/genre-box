@@ -38,6 +38,8 @@ export interface LibraryItem {
   kind: LibraryItemKind;
   /** The title of the release the track is on. A single and the album that holds it are different releases. */
   album?: string;
+  /** The release this track is on, when the library can open that page. */
+  albumId?: string;
   durationMs?: number;
 }
 
@@ -65,12 +67,23 @@ export interface PlaylistTagging {
  * How a library asks to be credited. Anything shown from the library, such as names of tracks,
  * artists, and playlists, is shown with its mark and a link back to it.
  */
+export type LibraryLinkKind = "track" | "playlist" | "artist" | "album" | "episode";
+
+/** How the app should open one library page. The library decides the address and whether a new window is needed. */
+export interface LibraryLink {
+  href: string;
+  target?: string;
+  rel?: string;
+}
+
 export interface LibraryBrand {
   name: string;
   /** The `d` of one path in a 24 by 24 drawing of the library's icon. It is drawn as given. */
   iconPath: string;
   /** The page of the library's own app or site for one thing the app shows. */
-  urlFor(kind: "track" | "playlist", id: string): string;
+  urlFor(kind: LibraryLinkKind, id: string): string;
+  /** The address and the way to open it. Opening rules stay with the library. */
+  linkFor(kind: LibraryLinkKind, id: string): LibraryLink;
 }
 
 export interface LibraryProvider {

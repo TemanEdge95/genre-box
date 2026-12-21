@@ -34,7 +34,7 @@ export function mapItem(raw: unknown): LibraryItem | null {
     type?: string;
     is_local?: boolean;
     artists?: Array<{ id?: string; name?: string }>;
-    album?: { name?: string } | null;
+    album?: { id?: string; name?: string } | null;
     duration_ms?: number;
   } | null;
   if (!track) return null;
@@ -47,6 +47,7 @@ export function mapItem(raw: unknown): LibraryItem | null {
       .filter((artist) => artist.id)
       .map((artist) => ({ id: artist.id!, name: artist.name ?? artist.id! })),
     ...(typeof track.album?.name === "string" && track.album.name ? { album: track.album.name } : {}),
+    ...(typeof track.album?.id === "string" && track.album.id ? { albumId: track.album.id } : {}),
     ...(typeof track.duration_ms === "number" && track.duration_ms > 0 ? { durationMs: track.duration_ms } : {}),
   };
 }

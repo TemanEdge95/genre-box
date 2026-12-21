@@ -1,3 +1,4 @@
+import { text } from "../text";
 import { GenreLookupError, type GenreSource, type GenreSuggestion } from "./types";
 
 /** Each source reports weights on its own scale, so each is scaled until its strongest tag is 100. */
@@ -17,7 +18,9 @@ function scaled(suggestions: readonly GenreSuggestion[]): GenreSuggestion[] {
 export function combineGenreSources(sources: readonly GenreSource[]): GenreSource {
   return {
     id: "combined",
-    label: sources.map((source) => source.label).join(" + "),
+    get label() {
+      return text.genres.combined(sources.map((source) => source.label));
+    },
     isConfigured: () => sources.some((source) => source.isConfigured()),
     async getArtistTags(artistName) {
       const configured = sources.filter((candidate) => candidate.isConfigured());
@@ -53,7 +56,9 @@ export function combineGenreSources(sources: readonly GenreSource[]): GenreSourc
 export function firstGenreAnswer(sources: readonly GenreSource[]): GenreSource {
   return {
     id: "first",
-    label: sources.map((source) => source.label).join(", else "),
+    get label() {
+      return text.genres.fallback(sources.map((source) => source.label));
+    },
     isConfigured: () => sources.some((source) => source.isConfigured()),
     async getArtistTags(artistName) {
       const configured = sources.filter((source) => source.isConfigured());

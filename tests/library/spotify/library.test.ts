@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createSpotifyLibrary, spotifyRedirectUri } from "../../../src/library/spotify/library";
+import { createSpotifyLibrary, spotifyRedirectUri, spotifySignInPending } from "../../../src/library/spotify/library";
+import { en } from "../../../src/text/en";
 
 function storage() {
   const values = new Map<string, string>();
@@ -188,6 +189,14 @@ describe("createSpotifyLibrary", () => {
       expect(stored(tokens)).toMatchObject({ refresh_token: "refresh" });
     });
 
+    it("uses the localized unknown account mark when the library hides the name", async () => {
+      const fetchMock = vi.fn(async () =>
+        Response.json({ error: { status: 403, message: "Spotify is unavailable in this country" } }, { status: 403 }),
+      );
+      const { spotify } = library(fetchMock, { access_token: "token", refresh_token: "refresh", expires_at: Date.now() + 3_600_000 });
+      expect(await spotify.getAccount()).toMatchObject({ userLabel: en.account.unknown });
+    });
+
     it("keeps the session when the account check is refused but the tokens are still saved", async () => {
       const fetchMock = vi.fn(async () =>
         Response.json({ error: { status: 403, message: "Spotify is unavailable in this country" } }, { status: 403 }),
@@ -319,6 +328,7 @@ describe("createSpotifyLibrary", () => {
     const session = storage();
     saved.setItem("genre-box.spotify.verifier", "verifier");
     saved.setItem("genre-box.spotify.state", "state");
+    saved.setItem("genre-box.spotify.client-id", "client");
     let finished = false;
     const library = createSpotifyLibrary({
       fetch: vi.fn(async (input: RequestInfo | URL) => {
@@ -355,6 +365,7 @@ describe("createSpotifyLibrary", () => {
       navigate: () => {},
       readLocation: () => ({ search: "" }),
     });
+    first.setValue("client-id", "client");
     void first.connect();
     const state = saved.getItem("genre-box.spotify.state");
     expect(saved.getItem("genre-box.spotify.verifier")).toBeTruthy();
@@ -378,7 +389,7 @@ describe("createSpotifyLibrary", () => {
     expect(saved.getItem("genre-box.spotify.tokens")).toBeTruthy();
   });
 
-  it("uses the app client id when none is saved", async () => {
+  it("leaves the client id empty until the user saves one", async () => {
     let url = "";
     const library = createSpotifyLibrary({
       fetch: vi.fn(),
@@ -393,9 +404,18 @@ describe("createSpotifyLibrary", () => {
       readLocation: () => ({ search: "" }),
     });
     expect(spotifyRedirectUri("http://localhost:5173/callback")).toBe("http://127.0.0.1:5173/callback");
-    expect(library.getValue("client-id")).toBe("1b5f0f5c44cd47e9912df70d6c6230b9");
+    expect(library.getValue("client-id")).toBe("");
+    expect(library.isConfigured()).toBe(false);
     await library.connect();
-    expect(url).toContain("client_id=1b5f0f5c44cd47e9912df70d6c6230b9");
+    expect(url).toBe("");
+    library.setValue("client-id", "mine");
+    expect(library.getValue("client-id")).toBe("mine");
+    expect(library.isConfigured()).toBe(true);
+    await library.connect();
+    expect(url).toContain("client_id=mine");
+    library.setValue("client-id", "  ");
+    expect(library.getValue("client-id")).toBe("");
+    expect(library.isConfigured()).toBe(false);
   });
 
   it("opens Spotify before connect returns, so the tap can leave the page", () => {
@@ -412,6 +432,7 @@ describe("createSpotifyLibrary", () => {
       },
       readLocation: () => ({ search: "" }),
     });
+    library.setValue("client-id", "client");
     void library.connect();
     expect(url).toContain("https://accounts.spotify.com/authorize");
   });
@@ -428,11 +449,12 @@ describe("createSpotifyLibrary", () => {
       readLocation: () => ({ search: "" }),
     });
     expect(library.fields).toHaveLength(1);
+    expect(library.fields[0]?.hint).toBe("The ID of the application that signs you in.");
     expect(library.details).toEqual([{ label: "Redirect address", value: "http://127.0.0.1:5173/callback" }]);
-    expect(library.isConfigured()).toBe(true);
+    expect(library.isConfigured()).toBe(false);
     expect(library.getValue("unknown")).toBe("");
     library.setValue("unknown", "ignored");
-    expect(library.getValue("client-id")).toBe("1b5f0f5c44cd47e9912df70d6c6230b9");
+    expect(library.getValue("client-id")).toBe("");
   });
 
   it("clears the session when the client id changes", async () => {
@@ -452,5 +474,14 @@ describe("createSpotifyLibrary", () => {
     library.setValue("client-id", "two");
     expect(tokens.getItem("genre-box.spotify.tokens")).toBeNull();
     expect(await library.getAccount()).toBeNull();
+  });
+
+  it("knows when a sign-in is waiting to finish", () => {
+    const saved = storage();
+    const session = storage();
+    expect(spotifySignInPending(saved, session)).toBe(false);
+    saved.setItem("genre-box.spotify.verifier", "verifier");
+    saved.setItem("genre-box.spotify.state", "state");
+    expect(spotifySignInPending(saved, session)).toBe(true);
   });
 });

@@ -78,7 +78,7 @@ describe("scanPlaylist", () => {
       onProgress: (message) => progress.push(message),
     });
     expect(progress[0]).toBe("Reading the source playlist.");
-    expect(progress.at(-1)).toBe("Building the plan.");
+    expect(progress.at(-1)).toBe("Putting the sort together.");
     expect(progress.some((message) => message.startsWith("Looking up genres"))).toBe(true);
     expect(getArtistTags).toHaveBeenCalledWith("Artist");
     expect(context.plan.rows[0]?.state).toBe("ask");

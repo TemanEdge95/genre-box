@@ -1,7 +1,7 @@
 import { throwIfAborted } from "../app/abort";
 import { LibraryQuotaError, type LibraryItem, type LibraryProvider, type PlaylistSummary } from "../library/types";
 import { text } from "../text";
-import { findDuplicates, playlistsToCompare, type CompareGroup } from "./find";
+import { findDuplicates, playlistsToCompare, type CompareCreate, type CompareGroup } from "./find";
 
 export interface CompareMove {
   playlistId: string;
@@ -42,16 +42,42 @@ export async function applyCompare(input: {
   provider: LibraryProvider;
   groups: readonly CompareGroup[];
   choices: ReadonlyMap<string, string>;
+  creates?: readonly CompareCreate[];
   onProgress?: (message: string) => void;
   signal?: AbortSignal;
 }): Promise<CompareResult> {
   const result: CompareResult = { added: [], removed: [], failed: [] };
   const report = input.onProgress ?? (() => {});
+  const createdIds = new Map<string, string>();
+  const needed = (input.creates ?? []).filter((create) => [...input.choices.values()].includes(create.key));
+  for (const [index, create] of needed.entries()) {
+    throwIfAborted(input.signal);
+    report(text.progress.creatingPlaylists(index + 1, needed.length, create.name));
+    try {
+      const playlist = await input.provider.createPlaylist(input.provider.tagging.newPlaylist({ name: create.name, tags: create.tags }));
+      createdIds.set(create.key, playlist.id);
+    } catch (error) {
+      if (error instanceof LibraryQuotaError) throw error;
+      const trackIds = input.groups
+        .filter((group) => input.choices.get(group.artistId) === create.key)
+        .flatMap((group) => group.sides.flatMap((side) => side.tracks.map((track) => track.id)));
+      result.failed.push({
+        playlistId: create.key,
+        trackIds: [...new Set(trackIds)],
+        message: error instanceof Error ? error.message : text.errors.createFailed,
+        action: "add",
+      });
+    }
+  }
   const chosen = input.groups.filter((group) => input.choices.has(group.artistId));
   for (const [index, group] of chosen.entries()) {
     throwIfAborted(input.signal);
-    const keep = input.choices.get(group.artistId);
-    if (!keep || !group.sides.some((side) => side.playlistId === keep)) continue;
+    const chosenId = input.choices.get(group.artistId);
+    if (!chosenId) continue;
+    const created = createdIds.get(chosenId);
+    if ((input.creates ?? []).some((create) => create.key === chosenId) && !created) continue;
+    const keep = created ?? chosenId;
+    if (!created && !group.sides.some((side) => side.playlistId === keep)) continue;
     const moves = movesFor(group, keep);
     report(text.progress.movingArtist(index + 1, chosen.length, group.artistName));
     let added = true;
@@ -162,6 +188,7 @@ export async function confirmCompare(input: {
   provider: LibraryProvider;
   groups: readonly CompareGroup[];
   choices: ReadonlyMap<string, string>;
+  creates?: readonly CompareCreate[];
   onProgress?: (message: string) => void;
   signal?: AbortSignal;
 }): Promise<{ status: "applied"; result: CompareResult }> {

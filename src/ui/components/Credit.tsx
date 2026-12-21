@@ -1,5 +1,5 @@
 import Link from "@mui/material/Link";
-import type { LibraryBrand } from "../../library/types";
+import type { LibraryBrand, LibraryLinkKind } from "../../library/types";
 import { text } from "../../text";
 
 /** The library's icon, at the size its guidelines ask for at the least. */
@@ -20,14 +20,16 @@ export function BrandIcon({ brand, size = 24, decorative = false, className }: {
 }
 
 /** A link back to something shown from the library, marked with the library's icon. */
-export function SourceLink({ brand, kind, id }: { brand: LibraryBrand; kind: "track" | "playlist"; id: string }) {
+export function SourceLink({ brand, kind, id }: { brand: LibraryBrand; kind: LibraryLinkKind; id: string }) {
+  const link = brand.linkFor(kind, id);
   return (
     <Link
       className="credit-link"
-      href={brand.urlFor(kind, id)}
-      target="_blank"
-      rel="noopener noreferrer"
+      href={link.href}
       underline="none"
+      target={link.target}
+      rel={link.rel}
+      onClick={(event) => event.stopPropagation()}
     >
       <BrandIcon brand={brand} />
       <span>{text.library.openIn(brand.name)}</span>

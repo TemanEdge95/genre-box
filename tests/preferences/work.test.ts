@@ -24,6 +24,7 @@ describe("saved work", () => {
     } as unknown as Storage;
     memory.setItem("genre-box.compare-excluded-tags", JSON.stringify(["#punk"]));
     memory.setItem("genre-box.playlist-layout", "grid");
+    memory.setItem("genre-box.light-loads", "0");
     memory.setItem("genre-box.draft", JSON.stringify({ plan: { sourcePlaylistId: "p" } }));
 
     const file = parseMemoryFile({
@@ -49,7 +50,34 @@ describe("saved work", () => {
     expect(restoredValues.client).toBe("abc");
     expect(next.getItem("genre-box.excluded-tags")).toBe(JSON.stringify(["#punk"]));
     expect(next.getItem("genre-box.playlist-layout")).toBe("grid");
+    expect(next.getItem("genre-box.light-loads")).toBe("0");
     expect(JSON.parse(next.getItem("genre-box.draft") ?? "null")).toEqual({ plan: { sourcePlaylistId: "p" } });
+  });
+
+  it("treats a missing light-load choice as on, and still accepts an older file", () => {
+    const storage = new Map<string, string>();
+    const memory = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+      removeItem: (key: string) => void storage.delete(key),
+    } as unknown as Storage;
+    expect(readSavedWork(memory, []).lightLoads).toBe(true);
+    const older = parseMemoryFile({
+      version: 1,
+      artistTags: [],
+      groupTags: [],
+      trackTags: [],
+      preferences: {
+        setup: {},
+        excludedTags: [],
+        playlistLayout: null,
+        howItWorksSeen: false,
+        draft: null,
+        compare: null,
+        playlists: null,
+      },
+    });
+    expect(older.preferences?.lightLoads).toBe(true);
   });
 
   it("still accepts a file that only has the tag records", () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createWikidataSource } from "../../src/genres/wikidata/source";
 import { GenreLookupError } from "../../src/genres/types";
+import { applyLocale } from "../../src/text";
+import { names } from "../../src/text/names";
 
 const hit = (id: string, text: string, description: string) => ({ id, label: text, description, match: { type: "label", text } });
 const search = (...hits: unknown[]) => Response.json({ search: hits });
@@ -149,5 +151,14 @@ describe("createWikidataSource", () => {
     const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
     const source = createWikidataSource({ fetch: vi.fn(async () => Promise.reject(abort)), sleep: async () => {} });
     await expect(source.getArtistTags("Anyone")).rejects.toBe(abort);
+  });
+
+  it("reads its name from the active locale catalog", () => {
+    const source = createWikidataSource({ fetch: vi.fn(), sleep: async () => {} });
+    applyLocale("en");
+    expect(source.label).toBe(names.wikidata);
+    applyLocale("ru");
+    expect(source.label).toBe(names.wikidata);
+    applyLocale("en");
   });
 });

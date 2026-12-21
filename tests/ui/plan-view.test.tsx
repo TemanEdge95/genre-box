@@ -23,6 +23,8 @@ const noop = {
   onFilter: () => {},
   onSaveRow: async () => {},
   onRename: async () => {},
+  onAskAgain: async () => {},
+  onRemoveCreate: async () => {},
   busy: false,
 };
 
@@ -33,14 +35,14 @@ describe("PlanView lookup notice", () => {
     );
     expect(failed.getByText(/3 artists/)).toBeTruthy();
     const fine = within(render(<PlanView plan={plan} brand={testBrand} filter="ready" {...noop} />).container);
-    expect(fine.queryByText(/could not be loaded/)).toBeNull();
-    expect(fine.getByText("A hashtag, such as #post_punk.")).toBeTruthy();
+    expect(fine.queryByText(/Could not load genres/)).toBeNull();
+    expect(fine.getByText("Use a hashtag, such as #post_punk.")).toBeTruthy();
     expect(fine.getByRole("heading", { name: "Artist" }).closest(".MuiCard-root")).toBeTruthy();
   });
 
   it("keeps the filter tabs outside the background card, like the compare plan", () => {
     const view = within(render(<PlanView plan={plan} brand={testBrand} filter="ready" {...noop} />).container);
-    expect(view.getByRole("button", { name: /ready/ }).closest(".MuiCard-root")).toBeNull();
+    expect(view.getByRole("button", { name: /Ready/ }).closest(".MuiCard-root")).toBeNull();
     expect(view.getByRole("heading", { name: "Artist" }).closest(".MuiCard-root")).toBeTruthy();
   });
 
@@ -48,6 +50,34 @@ describe("PlanView lookup notice", () => {
     const view = within(render(<PlanView plan={plan} brand={testBrand} filter="ready" {...noop} />).container);
     const card = view.getByRole("heading", { name: "Artist" }).closest(".track-card");
     expect(card?.classList.contains("MuiPaper-outlined")).toBe(true);
+  });
+
+  it("puts a profile icon on an artist card and a disk icon on a track card", () => {
+    const view = within(render(<PlanView plan={plan} brand={testBrand} filter="ready" {...noop} />).container);
+    expect(view.getByRole("heading", { name: "Artist" }).querySelector("[data-symbol='account_circle']")).toBeTruthy();
+    fireEvent.click(view.getByRole("radio", { name: "This track only" }));
+    expect(view.getByRole("heading", { name: "Song" }).querySelector("[data-symbol='album']")).toBeTruthy();
+  });
+
+  it("draws a divider between the scope choice and the cards when the list is not empty", () => {
+    const view = within(render(<PlanView plan={plan} brand={testBrand} filter="ready" {...noop} />).container);
+    const scope = view.getByRole("radio", { name: "All tracks by the same artist" }).closest(".scope");
+    const divider = scope?.parentElement?.querySelector(".plan-scope-divider");
+    expect(divider).toBeTruthy();
+    expect(scope?.compareDocumentPosition(divider as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(divider?.compareDocumentPosition(view.getByRole("heading", { name: "Artist" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const emptyRender = render(<PlanView plan={plan} brand={testBrand} filter="ask" {...noop} />);
+    expect(emptyRender.container.querySelector(".plan-scope-divider")).toBeNull();
+  });
+
+  it("opens the artist from an artist card and the song from a track card", () => {
+    const view = within(render(<PlanView plan={plan} brand={testBrand} filter="ready" {...noop} />).container);
+    expect(view.getAllByRole("link", { name: /Open Example Library/ })).toHaveLength(1);
+    expect(view.getByRole("link", { name: /Open Example Library/ }).getAttribute("href")).toBe("https://library.example/artist/a");
+    fireEvent.click(view.getByRole("radio", { name: "This track only" }));
+    expect(view.getAllByRole("link", { name: /Open Example Library/ })).toHaveLength(1);
+    expect(view.getByRole("link", { name: /Open Example Library/ }).getAttribute("href")).toBe("https://library.example/track/t1");
+    expect(view.getByRole("link", { name: "Dest" }).getAttribute("href")).toBe("https://library.example/playlist/dest");
   });
 
   it("paints nested plan cards with the same surface as the card they sit on", async () => {
@@ -59,6 +89,68 @@ describe("PlanView lookup notice", () => {
     };
     const view = within(render(<PlanView plan={creating} brand={testBrand} filter="creates" {...noop} />).container);
     expect(view.getByRole("heading", { name: "Playlists to create" }).closest(".MuiPaper-outlined")).toBeTruthy();
+  });
+
+  it("lets a skipped track return to ask", () => {
+    const asked: string[] = [];
+    const skippedPlan: Plan = {
+      ...plan,
+      rows: [{
+        key: "ep",
+        item: { id: "ep", name: "Night bus conversation", kind: "episode", artists: [] },
+        state: "skipped",
+        skipReason: "episode",
+        tags: [],
+        suggestions: [],
+        destinations: [],
+      }],
+    };
+    const view = within(render(
+      <PlanView
+        plan={skippedPlan}
+        brand={testBrand}
+        filter="skipped"
+        {...noop}
+        onAskAgain={async (key) => {
+          asked.push(key);
+        }}
+      />,
+    ).container);
+    fireEvent.click(view.getByRole("button", { name: "Choose genres" }));
+    expect(asked).toEqual(["ep"]);
+  });
+
+  it("lets a created playlist be removed so its tracks can return to ask", () => {
+    const removed: string[] = [];
+    const creating = {
+      ...plan,
+      creates: [{ key: "kkk", tags: ["#kkk"], name: "Kkk" }],
+    };
+    const view = within(render(
+      <PlanView
+        plan={creating}
+        brand={testBrand}
+        filter="creates"
+        {...noop}
+        onRemoveCreate={async (key) => {
+          removed.push(key);
+        }}
+      />,
+    ).container);
+    fireEvent.click(view.getByRole("button", { name: "Remove Kkk" }));
+    expect(removed).toEqual(["kkk"]);
+  });
+
+  it("makes the creates-tab remove button wide and spaced from the name field", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.plan-remove\.MuiButton-root\s*\{[^}]*width:\s*100%/s);
+    expect(css).toMatch(/\.plan-remove\.MuiButton-root\s*\{[^}]*margin-top:\s*16px/s);
+    const creating = {
+      ...plan,
+      creates: [{ key: "kkk", tags: ["#kkk"], name: "Kkk" }],
+    };
+    const view = within(render(<PlanView plan={creating} brand={testBrand} filter="creates" {...noop} />).container);
+    expect(view.getByRole("button", { name: "Remove Kkk" }).classList.contains("plan-remove")).toBe(true);
   });
 
   it("centers the empty-list message outside the plan card", async () => {
@@ -102,15 +194,17 @@ describe("PlanView lookup notice", () => {
 
   it("puts the filter count on the first row and the tab name under it", async () => {
     const view = within(render(<PlanView plan={plan} brand={testBrand} filter="ready" {...noop} />).container);
-    const tab = view.getByRole("button", { name: "ready 1" });
+    const tab = view.getByRole("button", { name: "Ready 1" });
     const copy = tab.querySelector(".choice-copy");
-    expect(copy?.querySelector(".choice-label")?.textContent).toBe("ready");
+    expect(copy?.querySelector(".choice-label")?.textContent).toBe("Ready");
     expect(copy?.querySelector(".choice-count")?.textContent).toBe("1");
     expect([...(copy?.children ?? [])].map((node) => node.className)).toEqual(["choice-count", "choice-label"]);
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
     expect(css).toMatch(/\.choice-copy\s*\{[^}]*flex-direction:\s*column/s);
     expect(css).toMatch(/\.choice-bar \.MuiToggleButton-root\s*\{[^}]*overflow:\s*hidden/s);
-    expect(css).toMatch(/\.choice-bar \.MuiToggleButton-root\s*\{[^}]*padding:\s*12px 16px/s);
+    expect(css).toMatch(/\.choice-bar \.MuiToggleButton-root\s*\{[^}]*padding:\s*12px 4px/s);
+    expect(css).toMatch(/\.choice-bar\.is-tools \.MuiToggleButton-root\s*\{[^}]*padding:\s*12px 4px/s);
+    expect(css).not.toMatch(/\.choice-bar[^{]*\{[^}]*padding:\s*12px (?:16|8)px/s);
   });
 
   it("draws one page of plan cards at a time", () => {
@@ -313,12 +407,14 @@ describe("PlanView credit", () => {
           onFilter={() => {}}
           onSaveRow={async () => {}}
           onRename={async () => {}}
+          onAskAgain={async () => {}}
+          onRemoveCreate={async () => {}}
           busy={false}
         />,
       ).container,
     );
     expect(view.getByRole("link", { name: /Open Example Library/ }).getAttribute("href")).toBe(
-      "https://library.example/track/t1",
+      "https://library.example/artist/a",
     );
     const destination = view.getAllByRole("link").find((link) => link.getAttribute("href")?.endsWith("/playlist/dest"));
     expect(destination?.textContent).toContain("Dest");

@@ -1,4 +1,5 @@
 import { text } from "../../text";
+import { names } from "../../text/names";
 import { GenreLookupError, type GenreSource } from "../types";
 import { mapGenres } from "./map";
 
@@ -21,7 +22,7 @@ export function createMusicBrainzSource(deps: {
           headers: { Accept: "application/json", "User-Agent": USER_AGENT },
         });
         if (response.ok) return await response.json();
-        if (!BUSY.has(response.status)) throw new GenreLookupError(text.genres.answered(text.genres.musicbrainz.label, response.status));
+        if (!BUSY.has(response.status)) throw new GenreLookupError(text.genres.answered(names.musicbrainz, response.status));
         busy = true;
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") throw error;
@@ -34,7 +35,9 @@ export function createMusicBrainzSource(deps: {
 
   return {
     id: "musicbrainz",
-    label: text.genres.musicbrainz.label,
+    get label() {
+      return names.musicbrainz;
+    },
     isConfigured: () => true,
     async getArtistTags(artistName) {
       const query = artistName.replaceAll('"', "");

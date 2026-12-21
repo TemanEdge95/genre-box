@@ -13,7 +13,7 @@ describe("parseMemoryFile", () => {
   });
 
   it("rejects anything else", () => {
-    expect(() => parseMemoryFile({ version: 2, artistTags: [], groupTags: [], trackTags: [] })).toThrow(/version 1/);
-    expect(() => parseMemoryFile(null)).toThrow(/version 1/);
+    expect(() => parseMemoryFile({ version: 2, artistTags: [], groupTags: [], trackTags: [] })).toThrow(/Genre Box memory file/);
+    expect(() => parseMemoryFile(null)).toThrow(/Genre Box memory file/);
   });
 });

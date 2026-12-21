@@ -21,12 +21,25 @@ export interface CompareGroup {
   sides: CompareSide[];
 }
 
-/** A playlist id to keep, or `"skip"` when the artist should be left alone. */
+/** A playlist id to keep, a create key, or `"skip"` when the artist should be left alone. */
 export type ArtistChoice = string | "skip";
+
+/** A playlist the user asked to create during this compare. */
+export interface CompareCreate {
+  key: string;
+  name: string;
+  tags: Tag[];
+}
 
 export interface CompareReview {
   groups: CompareGroup[];
   choices: Record<string, ArtistChoice>;
+  creates?: CompareCreate[];
+  playlistNames?: string[];
+}
+
+export function samePlaylistName(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
 }
 
 /** Editable tagged playlists whose tags are not on the exclude list. */

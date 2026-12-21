@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { combineGenreSources, firstGenreAnswer } from "../../src/genres/combine";
 import { GenreLookupError, type GenreSource, type GenreSuggestion } from "../../src/genres/types";
+import { applyLocale, text } from "../../src/text";
 
 const source = (answer: GenreSuggestion[] | Error, configured = true): GenreSource => ({
   id: "s",
@@ -119,5 +120,17 @@ describe("firstGenreAnswer", () => {
     ).rejects.toBeInstanceOf(GenreLookupError);
     const off = source(new Error("must not be asked"), false);
     expect(await firstGenreAnswer([off, source([])]).getArtistTags("A")).toEqual([]);
+  });
+
+  it("names combined and fallback sources from the active locale catalog", () => {
+    const first = { ...source([]), label: "Discogs" };
+    const second = { ...source([]), label: "Wikidata" };
+    applyLocale("en");
+    expect(combineGenreSources([first, second]).label).toBe(text.genres.combined(["Discogs", "Wikidata"]));
+    expect(firstGenreAnswer([first, second]).label).toBe(text.genres.fallback(["Discogs", "Wikidata"]));
+    applyLocale("ru");
+    expect(combineGenreSources([first, second]).label).toBe(text.genres.combined(["Discogs", "Wikidata"]));
+    expect(firstGenreAnswer([first, second]).label).toBe(text.genres.fallback(["Discogs", "Wikidata"]));
+    applyLocale("en");
   });
 });

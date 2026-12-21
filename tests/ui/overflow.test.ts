@@ -11,6 +11,9 @@ describe("text overflow", () => {
     expect(css).toMatch(/h1,\s*h2,\s*h3,\s*h4,\s*h5,\s*h6/s);
     expect(css).toMatch(/overflow-wrap:\s*anywhere/);
     expect(css).toMatch(/\.choice-bar\.is-tools \.MuiToggleButton-root\s*\{[^}]*overflow:\s*hidden/s);
+    expect(css).toMatch(/\.choice-bar\s*\{[^}]*padding:\s*4px/s);
+    expect(css).toMatch(/\.choice-bar \.MuiToggleButton-root\s*\{[^}]*padding:\s*12px 4px/s);
+    expect(css).toMatch(/\.choice-bar\.is-tools \.MuiToggleButton-root\s*\{[^}]*min-width:\s*min-content/s);
     expect(css).toMatch(/\.choice-label\s*\{[^}]*text-overflow:\s*ellipsis/s);
   });
 });

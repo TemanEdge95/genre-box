@@ -1,6 +1,4 @@
-import AddRounded from "@mui/icons-material/AddRounded";
-import ReportProblemRounded from "@mui/icons-material/ReportProblemRounded";
-import RemoveRounded from "@mui/icons-material/RemoveRounded";
+import { SymbolIcon } from "./SymbolIcon";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -36,9 +34,9 @@ export function CompareResultView(props: {
       <CardContent>
         <Typography variant="h5" component="h2">{text.result.title}</Typography>
         <Box className="stats">
-          <Stat value={sum(props.result.added)} label={text.result.added} icon={<AddRounded aria-hidden="true" />} />
-          <Stat value={sum(props.result.removed)} label={text.result.removed} icon={<RemoveRounded aria-hidden="true" />} />
-          <Stat value={props.result.failed.length} label={text.result.failed} icon={<ReportProblemRounded aria-hidden="true" />} failed />
+          <Stat value={sum(props.result.added)} label={text.result.added} icon={<SymbolIcon name="add" aria-hidden="true" />} />
+          <Stat value={sum(props.result.removed)} label={text.result.removed} icon={<SymbolIcon name="remove" aria-hidden="true" />} />
+          <Stat value={props.result.failed.length} label={text.result.failed} icon={<SymbolIcon name="warning" aria-hidden="true" />} failed />
         </Box>
         {props.result.failed.map((failure, index) => (
           <Alert key={index} severity="error">

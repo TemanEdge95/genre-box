@@ -1,6 +1,6 @@
 import { readExcludedTags, writeExcludedTags } from "../compare/excluded";
 import type { LibrarySetup } from "../library/types";
-import { COMPARE_KEY, DRAFT_KEY, LAYOUT_KEY, PLAYLIST_CACHE_KEY, TUTORIAL_KEY } from "./keys";
+import { COMPARE_KEY, DRAFT_KEY, LAYOUT_KEY, LIGHT_LOADS_KEY, PLAYLIST_CACHE_KEY, TUTORIAL_KEY } from "./keys";
 
 /** One settings section that can store a key or an id. */
 export type SetupSection = Pick<LibrarySetup, "label" | "fields" | "getValue" | "setValue">;
@@ -17,6 +17,7 @@ export interface SavedWork {
   draft: unknown;
   compare: unknown;
   playlists: unknown;
+  lightLoads: boolean;
 }
 
 function readJson(storage: Storage, key: string): unknown {
@@ -49,6 +50,7 @@ export function readSavedWork(storage: Storage, sections: readonly SetupSection[
     draft: readJson(storage, DRAFT_KEY),
     compare: readJson(storage, COMPARE_KEY),
     playlists: readJson(storage, PLAYLIST_CACHE_KEY),
+    lightLoads: storage.getItem(LIGHT_LOADS_KEY) !== "0",
   };
 }
 
@@ -68,6 +70,7 @@ export function writeSavedWork(storage: Storage, work: SavedWork, sections: read
   writeJson(storage, DRAFT_KEY, work.draft);
   writeJson(storage, COMPARE_KEY, work.compare);
   writeJson(storage, PLAYLIST_CACHE_KEY, work.playlists);
+  storage.setItem(LIGHT_LOADS_KEY, work.lightLoads ? "1" : "0");
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
@@ -84,6 +87,7 @@ export function parseSavedWork(value: unknown): SavedWork | undefined {
   if (!Array.isArray(work.excludedTags) || work.excludedTags.some((tag) => typeof tag !== "string")) return undefined;
   if (work.playlistLayout !== null && work.playlistLayout !== "list" && work.playlistLayout !== "grid") return undefined;
   if (typeof work.howItWorksSeen !== "boolean") return undefined;
+  if (work.lightLoads !== undefined && typeof work.lightLoads !== "boolean") return undefined;
   return {
     setup: Object.fromEntries(setupEntries) as Record<string, Record<string, string>>,
     excludedTags: work.excludedTags,
@@ -92,5 +96,6 @@ export function parseSavedWork(value: unknown): SavedWork | undefined {
     draft: work.draft ?? null,
     compare: work.compare ?? null,
     playlists: work.playlists ?? null,
+    lightLoads: work.lightLoads !== false,
   };
 }

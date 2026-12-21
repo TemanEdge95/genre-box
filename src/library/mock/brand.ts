@@ -9,4 +9,9 @@ export const mockBrand: LibraryBrand = {
   },
   iconPath: ICON_PATH,
   urlFor: (kind, id) => `https://mock.genre-box.test/${kind}/${encodeURIComponent(id)}`,
+  linkFor: (kind, id) => ({
+    href: `https://mock.genre-box.test/${kind}/${encodeURIComponent(id)}`,
+    target: "_blank",
+    rel: "noopener noreferrer",
+  }),
 };
