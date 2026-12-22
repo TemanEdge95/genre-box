@@ -93,6 +93,32 @@ const controller = {
     throw new Error("unused");
   },
   lastCompareResult: () => null,
+  async loadMove() {
+    return null;
+  },
+  async discardMove() {},
+  async move() {
+    throw new Error("unused");
+  },
+  chooseMoveArtist() {
+    throw new Error("unused");
+  },
+  createMovePlaylist() {
+    throw new Error("unused");
+  },
+  updateMovePlaylist() {
+    throw new Error("unused");
+  },
+  removeMovePlaylist() {
+    throw new Error("unused");
+  },
+  async confirmMove() {
+    throw new Error("unused");
+  },
+  async retryMove() {
+    throw new Error("unused");
+  },
+  lastMoveResult: () => null,
   stop() {},
   resume() {},
   isStopped: () => false,

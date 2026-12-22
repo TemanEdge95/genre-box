@@ -7,6 +7,7 @@ import CardContent from "@mui/material/CardContent";
 import Typography from "@mui/material/Typography";
 import type { ReactNode } from "react";
 import type { ApplyResult } from "../../plan/apply";
+import { finishedCount, unfinishedParts } from "../../plan/progress";
 import { text } from "../../text";
 
 function Stat({ value, label, icon, failed }: { value: number; label: string; icon: ReactNode; failed?: boolean }) {
@@ -27,9 +28,12 @@ export function ResultView(props: {
   onRetry: () => Promise<void>;
   /** Shown in place of a bare quota failure, so the return time is on that error too. */
   quotaNotice?: string | null;
+  continueDisabled?: boolean;
 }) {
   const { result } = props;
   const sum = (entries: Array<{ trackIds: string[] }>) => entries.reduce((total, entry) => total + entry.trackIds.length, 0);
+  const progress = finishedCount(result.parts);
+  const unfinished = unfinishedParts(result.parts, result.failed.length);
   return (
     <>
     <Card>
@@ -41,14 +45,18 @@ export function ResultView(props: {
           <Stat value={sum(result.alreadyPresent)} label={text.result.alreadyPresent} icon={<SymbolIcon name="check" aria-hidden="true" />} />
           <Stat value={result.failed.length} label={text.result.failed} icon={<SymbolIcon name="warning" aria-hidden="true" />} failed />
         </Box>
+        {progress ? <Typography variant="body2">{text.result.stepsFinished(progress.done, progress.total)}</Typography> : null}
+        {result.stopped?.reason === "unknown" ? <Alert severity="warning">{text.result.unanswered}</Alert> : null}
         {result.failed.map((failure, index) => (
           <Alert key={index} severity="error">
-            {props.quotaNotice && failure.message === text.library.quotaExceeded ? props.quotaNotice : failure.message}
+            {props.quotaNotice && (failure.message === text.library.quotaExceeded || result.stopped?.reason === "quota") ? props.quotaNotice : failure.message}
           </Alert>
         ))}
-        {result.failed.length > 0 ? (
+        {unfinished ? (
           <Box className="actions">
-            <Button variant="outlined" onClick={() => void props.onRetry()}>{text.actions.retry}</Button>
+            <Button variant="outlined" disabled={props.continueDisabled} onClick={() => void props.onRetry()}>
+              {result.parts ? text.actions.continue : text.actions.retry}
+            </Button>
           </Box>
         ) : null}
       </CardContent>

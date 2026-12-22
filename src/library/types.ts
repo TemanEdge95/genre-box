@@ -129,6 +129,11 @@ export interface SetupDetail {
   value: string;
 }
 
+/** A page the user opens while creating the application that signs them in. */
+export interface SetupPage {
+  href: string;
+}
+
 /**
  * What a library needs from the user before it can connect.
  * The settings screen draws whatever fields and details the library lists.
@@ -137,6 +142,7 @@ export interface LibrarySetup {
   label: string;
   fields: SetupField[];
   details: SetupDetail[];
+  setupPage?: SetupPage;
   getValue(fieldId: string): string;
   setValue(fieldId: string, value: string): void;
   isConfigured(): boolean;

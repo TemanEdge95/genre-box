@@ -2,14 +2,14 @@ import type { GenreSetup, GenreSource } from "../genres/types";
 import { LibraryQuotaError, type LibraryAccount, type LibraryBrand, type LibraryItem, type LibraryProvider, type LibrarySetup, type PlaylistSummary } from "../library/types";
 import type { MemoryFile, TagMemory } from "../memory/types";
 import { parseMemoryFile } from "../memory/transfer";
-import { confirmCompare, movesFor, readCompared, retryCompare, type CompareResult } from "../compare/apply";
-import { playlistsToCompare, samePlaylistName, type ArtistChoice, type CompareCreate, type CompareGroup, type CompareReview } from "../compare/find";
-import { confirmAndApply, retryFailed, type ApplyResult } from "../plan/apply";
+import { confirmCompare, continueCompare, movesFor, readCompared, retryCompare, type CompareResult } from "../compare/apply";
+import { findMoveArtists, moveDestinations, playlistsToCompare, samePlaylistName, type ArtistChoice, type CompareCreate, type CompareGroup, type CompareReview, type MoveReview } from "../compare/find";
+import { confirmAndApply, continuePlan, retryFailed, type ApplyResult } from "../plan/apply";
 import { buildPlan, decisionsFromPlan, rowsCovered, type Plan } from "../plan/build";
 import { reloadGenres } from "./reload-genres";
 import { scanPlaylist, type ScanContext } from "./scan";
 import { readExcludedTags } from "../compare/excluded";
-import { COMPARE_KEY, DRAFT_KEY, EXCLUDED_KEY, LEGACY_EXCLUDED_KEY, LIGHT_LOADS_KEY, PLAYLIST_CACHE_KEY, PLAYLIST_ITEMS_KEY } from "../preferences/keys";
+import { COMPARE_KEY, DRAFT_KEY, EXCLUDED_KEY, LEGACY_EXCLUDED_KEY, LIGHT_LOADS_KEY, MOVE_KEY, PLAYLIST_CACHE_KEY, PLAYLIST_ITEMS_KEY } from "../preferences/keys";
 import { cachedLibrary, itemsByPlaylist } from "./cached-library";
 import { dropChangedPlaylistItems, forgetPlaylistItems, readPlaylistCache, writePlaylistCache } from "./playlist-cache";
 import { readSavedWork, writeSavedWork, type SetupSection } from "../preferences/work";
@@ -91,6 +91,16 @@ export interface AppController {
   confirmCompare(onProgress?: (message: string) => void): Promise<CompareResult>;
   retryCompare(onProgress?: (message: string) => void): Promise<CompareResult>;
   lastCompareResult(): CompareResult | null;
+  loadMove(): Promise<MoveReview | null>;
+  discardMove(): Promise<void>;
+  move(excluded: readonly Tag[], onProgress?: (message: string) => void): Promise<MoveReview>;
+  chooseMoveArtist(artistId: string, choice: ArtistChoice | null): MoveReview;
+  createMovePlaylist(artistId: string, playlist: { name: string; tags: readonly Tag[] }): MoveReview | false;
+  updateMovePlaylist(key: string, playlist: { name: string; tags: readonly Tag[] }): MoveReview | false;
+  removeMovePlaylist(key: string): MoveReview | false;
+  confirmMove(onProgress?: (message: string) => void): Promise<CompareResult>;
+  retryMove(onProgress?: (message: string) => void): Promise<CompareResult>;
+  lastMoveResult(): CompareResult | null;
   stop(): void;
   resume(): void;
   isStopped(): boolean;
@@ -150,6 +160,8 @@ export function createController(input: {
   let draft: Draft | null = readDraft(tutorialStorage);
   let compareDraft: CompareDraft | null = readCompare(tutorialStorage);
   let compareItems = new Map<string, LibraryItem[]>();
+  let moveDraft: CompareDraft | null = readMove(tutorialStorage);
+  let moveItems = new Map<string, LibraryItem[]>();
 
   function reviewOf(current: CompareDraft): CompareReview {
     return {
@@ -164,6 +176,37 @@ export function createController(input: {
     compareDraft = current;
     if (current) tutorialStorage.setItem(COMPARE_KEY, JSON.stringify(current));
     else tutorialStorage.removeItem(COMPARE_KEY);
+  }
+
+  function moveReviewOf(current: CompareDraft): MoveReview {
+    return {
+      ...reviewOf(current),
+      destinations: moveDestinations(current.playlists, library.tagging.tagsOf),
+    };
+  }
+
+  function rememberMove(current: CompareDraft | null) {
+    moveDraft = current;
+    if (current) tutorialStorage.setItem(MOVE_KEY, JSON.stringify(current));
+    else tutorialStorage.removeItem(MOVE_KEY);
+  }
+
+  function keptMoveChoices(
+    previous: CompareDraft["choices"],
+    groups: readonly CompareGroup[],
+    creates: readonly CompareCreate[],
+    destinations: readonly { playlistId: string }[],
+  ): CompareDraft["choices"] {
+    const next: CompareDraft["choices"] = {};
+    const allowed = new Set(destinations.map((entry) => entry.playlistId));
+    for (const group of groups) {
+      const choice = previous[group.artistId];
+      if (choice === "skip") next[group.artistId] = "skip";
+      else if (choice && (allowed.has(choice) || creates.some((create) => create.key === choice))) {
+        next[group.artistId] = choice;
+      }
+    }
+    return next;
   }
 
   function keptChoices(
@@ -214,7 +257,7 @@ export function createController(input: {
     if (prior == null) return undefined;
     if (prior === "skip") return "skip";
     const group = draft.groups.find((entry) => entry.artistId === artistId);
-    if (group?.sides.some((side) => side.playlistId === prior) || creates.some((create) => create.key === prior)) return prior;
+    if (group?.sides.some((side) => side.playlistId === prior) || creates.some((create) => create.key === prior) || draft.playlists.some((playlist) => playlist.id === prior)) return prior;
     return undefined;
   }
 
@@ -410,7 +453,9 @@ export function createController(input: {
       draft = null;
       compareDraft = null;
       compareItems = new Map();
-      for (const key of [DRAFT_KEY, COMPARE_KEY, PLAYLIST_CACHE_KEY, PLAYLIST_ITEMS_KEY, ...QUOTA_KEYS]) tutorialStorage.removeItem(key);
+      moveDraft = null;
+      moveItems = new Map();
+      for (const key of [DRAFT_KEY, COMPARE_KEY, MOVE_KEY, PLAYLIST_CACHE_KEY, PLAYLIST_ITEMS_KEY, ...QUOTA_KEYS]) tutorialStorage.removeItem(key);
       input.activity?.forget();
     },
     async listPlaylists(onProgress, refresh = false) {
@@ -581,31 +626,53 @@ export function createController(input: {
     async confirm(onProgress) {
       begin(onProgress);
       if (!draft) throw new Error(text.errors.noPlanToConfirm);
-      const outcome = await guarded(() => confirmAndApply({
+      const outcome = await confirmAndApply({
         provider: lightLoads() ? reads : library,
-        plan: draft!.plan,
+        plan: draft.plan,
         onProgress,
         signal: input.activity?.signal,
-      }), true);
+        onResult: (result) => {
+          draft!.result = result;
+          persist();
+        },
+      });
       draft.result = outcome.result;
       persist();
-      await rememberPlaylistTags(draft.plan, draft.playlists);
-      const file = await memory.exportAll();
-      await memory.replaceAll({ ...file, artistTags: [], groupTags: [], trackTags: [] });
+      if (outcome.result.stopped?.reason === "quota") rememberQuota(outcome.result.stopped.retryAt ?? null);
+      else if (!outcome.result.stopped) clearQuota();
+      if (!outcome.result.stopped) {
+        await rememberPlaylistTags(draft.plan, draft.playlists);
+        const file = await memory.exportAll();
+        await memory.replaceAll({ ...file, artistTags: [], groupTags: [], trackTags: [] });
+      }
       return outcome.result;
     },
     async retry(onProgress) {
       begin(onProgress);
       if (!draft?.result) throw new Error(text.errors.nothingToRetry);
-      const result = await guarded(() => retryFailed({
-        provider: library,
-        plan: draft!.plan,
-        failed: draft!.result!.failed,
-        onProgress,
-        signal: input.activity?.signal,
-      }), true);
+      const result = draft.result.parts
+        ? await continuePlan({
+          provider: library,
+          plan: draft.plan,
+          result: draft.result,
+          onProgress,
+          signal: input.activity?.signal,
+          onResult: (next) => {
+            draft!.result = next;
+            persist();
+          },
+        })
+        : await retryFailed({
+          provider: library,
+          plan: draft.plan,
+          failed: draft.result.failed,
+          onProgress,
+          signal: input.activity?.signal,
+        });
       draft.result = result;
       persist();
+      if (result.stopped?.reason === "quota") rememberQuota(result.stopped.retryAt ?? null);
+      else if (!result.stopped) clearQuota();
       return result;
     },
     stop() {
@@ -736,34 +803,226 @@ export function createController(input: {
     async confirmCompare(onProgress) {
       begin(onProgress);
       if (!compareDraft) throw new Error(text.errors.noCompareToUpdate);
-      const outcome = await guarded(() => confirmCompare({
+      const outcome = await confirmCompare({
         provider: lightLoads() ? reads : library,
-        groups: compareDraft!.groups,
-        choices: new Map(Object.entries(compareDraft!.choices).filter((entry): entry is [string, string] => entry[1] !== "skip")),
-        creates: compareDraft!.creates ?? [],
+        groups: compareDraft.groups,
+        choices: new Map(Object.entries(compareDraft.choices).filter((entry): entry is [string, string] => entry[1] !== "skip")),
+        creates: compareDraft.creates ?? [],
         onProgress,
         signal: input.activity?.signal,
-      }), true);
+        onResult: (result) => {
+          compareDraft = { ...compareDraft!, result };
+          rememberCompare(compareDraft);
+        },
+      });
       compareDraft = { ...compareDraft, result: outcome.result };
       rememberCompare(compareDraft);
-      await rememberComparePlaylistTags(compareDraft, outcome.result);
+      if (outcome.result.stopped?.reason === "quota") rememberQuota(outcome.result.stopped.retryAt ?? null);
+      else if (!outcome.result.stopped) clearQuota();
+      if (!outcome.result.stopped) await rememberComparePlaylistTags(compareDraft, outcome.result);
       return outcome.result;
     },
     async retryCompare(onProgress) {
       begin(onProgress);
       if (!compareDraft?.result) throw new Error(text.errors.nothingToRetry);
-      const result = await guarded(() => retryCompare({
-        provider: library,
-        failed: compareDraft!.result!.failed,
-        onProgress,
-        signal: input.activity?.signal,
-      }), true);
+      const choices = new Map(Object.entries(compareDraft.choices).filter((entry): entry is [string, string] => entry[1] !== "skip"));
+      const result = compareDraft.result.parts
+        ? await continueCompare({
+          provider: library,
+          groups: compareDraft.groups,
+          choices,
+          creates: compareDraft.creates ?? [],
+          result: compareDraft.result,
+          onProgress,
+          signal: input.activity?.signal,
+          onResult: (next) => {
+            compareDraft = { ...compareDraft!, result: next };
+            rememberCompare(compareDraft);
+          },
+        })
+        : await retryCompare({
+          provider: library,
+          failed: compareDraft.result.failed,
+          onProgress,
+          signal: input.activity?.signal,
+        });
       compareDraft = { ...compareDraft, result };
       rememberCompare(compareDraft);
-      await rememberComparePlaylistTags(compareDraft, result);
+      if (result.stopped?.reason === "quota") rememberQuota(result.stopped.retryAt ?? null);
+      else if (!result.stopped) clearQuota();
+      if (!result.stopped) await rememberComparePlaylistTags(compareDraft, result);
       return result;
     },
     lastCompareResult: () => compareDraft?.result ?? null,
+    async loadMove() {
+      moveDraft = readMove(tutorialStorage);
+      return moveDraft ? moveReviewOf(moveDraft) : null;
+    },
+    async discardMove() {
+      moveItems = new Map();
+      rememberMove(null);
+    },
+    async move(excluded, onProgress) {
+      begin(onProgress);
+      let listed = readPlaylistCache(tutorialStorage);
+      if (!listed) {
+        listed = quotaBlockedAt() ? [] : await guarded(() => (lightLoads() ? reads : library).listPlaylists(), true);
+        if (listed.length > 0) writePlaylistCache(tutorialStorage, listed);
+      }
+      const included = playlistsToCompare(listed, library.tagging.tagsOf, excluded);
+      const knownItems = lightLoads()
+        ? new Map([...itemsByPlaylist(tutorialStorage, included), ...moveItems])
+        : moveItems;
+      const knownPlaylists = lightLoads()
+        ? (readPlaylistCache(tutorialStorage) ?? moveDraft?.playlists ?? [])
+        : (moveDraft?.playlists ?? []);
+      const read = await guarded(() => readCompared({
+        provider: lightLoads() ? reads : library,
+        playlists: included,
+        knownPlaylists,
+        knownItems,
+        onProgress,
+        signal: input.activity?.signal,
+        groupsFrom: (playlists, items) => findMoveArtists(playlists, items, library.tagging.tagsOf),
+      }), true);
+      moveItems = read.itemsByPlaylist;
+      const creates = moveDraft?.creates ?? [];
+      const destinations = moveDestinations(read.playlists, library.tagging.tagsOf);
+      const next: CompareDraft = {
+        excluded: [...excluded],
+        playlists: read.playlists,
+        groups: read.groups,
+        choices: keptMoveChoices(moveDraft?.choices ?? {}, read.groups, creates, destinations),
+        priorChoices: moveDraft?.priorChoices,
+        creates,
+        playlistNames: listed.map((playlist) => playlist.name),
+        result: null,
+      };
+      rememberMove(next);
+      return moveReviewOf(next);
+    },
+    chooseMoveArtist(artistId, choice) {
+      if (!moveDraft) throw new Error(text.errors.noMoveToUpdate);
+      const choices = { ...moveDraft.choices };
+      const priorChoices = rememberPrior(moveDraft, artistId, choice);
+      if (choice === null) delete choices[artistId];
+      else choices[artistId] = choice;
+      moveDraft = { ...moveDraft, choices, priorChoices, result: null };
+      rememberMove(moveDraft);
+      return moveReviewOf(moveDraft);
+    },
+    createMovePlaylist(artistId, playlist) {
+      if (!moveDraft) throw new Error(text.errors.noMoveToUpdate);
+      const name = playlist.name.trim();
+      if (!name) return false;
+      const names = moveDraft.playlistNames ?? moveDraft.playlists.map((entry) => entry.name);
+      if (names.some((entry) => samePlaylistName(entry, name))) return false;
+      const tags = uniqueTags(playlist.tags.map((tag) => normalizeTag(tag)).filter((tag): tag is Tag => Boolean(tag)));
+      const existing = (moveDraft.creates ?? []).find((entry) => samePlaylistName(entry.name, name));
+      const key = existing?.key ?? `create-${crypto.randomUUID()}`;
+      const creates = existing
+        ? (moveDraft.creates ?? []).map((entry) => entry.key === key ? { ...entry, tags: uniqueTags([...entry.tags, ...tags]) } : entry)
+        : [...(moveDraft.creates ?? []), { key, name, tags }];
+      moveDraft = {
+        ...moveDraft,
+        creates,
+        priorChoices: rememberPrior(moveDraft, artistId, key, creates),
+        choices: { ...moveDraft.choices, [artistId]: key },
+        result: null,
+      };
+      rememberMove(moveDraft);
+      return moveReviewOf(moveDraft);
+    },
+    updateMovePlaylist(key, playlist) {
+      if (!moveDraft) throw new Error(text.errors.noMoveToUpdate);
+      const name = playlist.name.trim();
+      if (!name) return false;
+      const creates = moveDraft.creates ?? [];
+      if (!creates.some((entry) => entry.key === key)) return false;
+      const names = moveDraft.playlistNames ?? moveDraft.playlists.map((entry) => entry.name);
+      if (names.some((entry) => samePlaylistName(entry, name))) return false;
+      if (creates.some((entry) => entry.key !== key && samePlaylistName(entry.name, name))) return false;
+      const tags = uniqueTags(playlist.tags.map((tag) => normalizeTag(tag)).filter((tag): tag is Tag => Boolean(tag)));
+      moveDraft = {
+        ...moveDraft,
+        creates: creates.map((entry) => entry.key === key ? { ...entry, name, tags } : entry),
+        result: null,
+      };
+      rememberMove(moveDraft);
+      return moveReviewOf(moveDraft);
+    },
+    removeMovePlaylist(key) {
+      if (!moveDraft) throw new Error(text.errors.noMoveToUpdate);
+      const creates = moveDraft.creates ?? [];
+      if (!creates.some((entry) => entry.key === key)) return false;
+      const remaining = creates.filter((entry) => entry.key !== key);
+      const choices = { ...moveDraft.choices };
+      const priorChoices = { ...(moveDraft.priorChoices ?? {}) };
+      for (const [artistId, choice] of Object.entries(choices)) {
+        if (choice !== key) continue;
+        const restored = restoredChoice(moveDraft, artistId, remaining);
+        delete priorChoices[artistId];
+        if (restored) choices[artistId] = restored;
+        else delete choices[artistId];
+      }
+      moveDraft = { ...moveDraft, creates: remaining, choices, priorChoices, result: null };
+      rememberMove(moveDraft);
+      return moveReviewOf(moveDraft);
+    },
+    async confirmMove(onProgress) {
+      begin(onProgress);
+      if (!moveDraft) throw new Error(text.errors.noMoveToUpdate);
+      const outcome = await confirmCompare({
+        provider: lightLoads() ? reads : library,
+        groups: moveDraft.groups,
+        choices: new Map(Object.entries(moveDraft.choices).filter((entry): entry is [string, string] => entry[1] !== "skip")),
+        creates: moveDraft.creates ?? [],
+        onProgress,
+        signal: input.activity?.signal,
+        onResult: (result) => {
+          moveDraft = { ...moveDraft!, result };
+          rememberMove(moveDraft);
+        },
+      });
+      moveDraft = { ...moveDraft, result: outcome.result };
+      rememberMove(moveDraft);
+      if (outcome.result.stopped?.reason === "quota") rememberQuota(outcome.result.stopped.retryAt ?? null);
+      else if (!outcome.result.stopped) clearQuota();
+      if (!outcome.result.stopped) await rememberComparePlaylistTags(moveDraft, outcome.result);
+      return outcome.result;
+    },
+    async retryMove(onProgress) {
+      begin(onProgress);
+      if (!moveDraft?.result) throw new Error(text.errors.nothingToRetry);
+      const choices = new Map(Object.entries(moveDraft.choices).filter((entry): entry is [string, string] => entry[1] !== "skip"));
+      const result = moveDraft.result.parts
+        ? await continueCompare({
+          provider: library,
+          groups: moveDraft.groups,
+          choices,
+          creates: moveDraft.creates ?? [],
+          result: moveDraft.result,
+          onProgress,
+          signal: input.activity?.signal,
+          onResult: (next) => {
+            moveDraft = { ...moveDraft!, result: next };
+            rememberMove(moveDraft);
+          },
+        })
+        : await retryCompare({
+          provider: library,
+          failed: moveDraft.result.failed,
+          onProgress,
+          signal: input.activity?.signal,
+        });
+      moveDraft = { ...moveDraft, result };
+      rememberMove(moveDraft);
+      if (result.stopped?.reason === "quota") rememberQuota(result.stopped.retryAt ?? null);
+      else if (!result.stopped) clearQuota();
+      if (!result.stopped) await rememberComparePlaylistTags(moveDraft, result);
+      return result;
+    },
+    lastMoveResult: () => moveDraft?.result ?? null,
     lightLoads,
     setLightLoads(on) {
       tutorialStorage.setItem(LIGHT_LOADS_KEY, on ? "1" : "0");
@@ -777,10 +1036,13 @@ export function createController(input: {
       draft = null;
       compareDraft = null;
       compareItems = new Map();
+      moveDraft = null;
+      moveItems = new Map();
       await memory.replaceAll({ version: 1, artistTags: [], groupTags: [], trackTags: [], artistSources: [] });
       for (const key of [
         DRAFT_KEY,
         COMPARE_KEY,
+        MOVE_KEY,
         PLAYLIST_CACHE_KEY,
         PLAYLIST_ITEMS_KEY,
         EXCLUDED_KEY,
@@ -806,6 +1068,18 @@ interface CompareDraft {
 
 function readCompare(storage: Storage): CompareDraft | null {
   const raw = storage.getItem(COMPARE_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as CompareDraft;
+    if (!Array.isArray(parsed?.groups) || !parsed.choices || !Array.isArray(parsed.playlists)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function readMove(storage: Storage): CompareDraft | null {
+  const raw = storage.getItem(MOVE_KEY);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as CompareDraft;

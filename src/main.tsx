@@ -11,7 +11,7 @@ import { createMockGenres } from "./library/mock/genres";
 import { createMockLibrary } from "./library/mock/library";
 import { createSpotifyLibrary, spotifySignInPending } from "./library/spotify/library";
 import { openMemory } from "./memory/db";
-import { COMPARE_KEY, DRAFT_KEY, PLAYLIST_CACHE_KEY } from "./preferences/keys";
+import { COMPARE_KEY, DRAFT_KEY, MOVE_KEY, PLAYLIST_CACHE_KEY } from "./preferences/keys";
 import { text } from "./text";
 import { App } from "./ui/App";
 import "./ui/styles.css";
@@ -37,6 +37,7 @@ try {
       await memory.replaceAll({ version: 1, artistTags: [], groupTags: [], trackTags: [], artistSources: [] });
       localStorage.removeItem(DRAFT_KEY);
       localStorage.removeItem(COMPARE_KEY);
+      localStorage.removeItem(MOVE_KEY);
       localStorage.removeItem(PLAYLIST_CACHE_KEY);
     }
     const stoppedKey = "genre-box.stopped";

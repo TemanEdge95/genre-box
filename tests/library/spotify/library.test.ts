@@ -188,7 +188,7 @@ describe("createSpotifyLibrary", () => {
       );
       expect(spotify.getValue("client-id")).toBe("");
       expect(await spotify.getAccount()).toBeNull();
-      await expect(spotify.checkQuota()).rejects.toThrow("Save the library client ID in Settings, then connect again.");
+      await expect(spotify.checkQuota()).rejects.toThrow("Save the library client ID, then connect again.");
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -429,6 +429,7 @@ describe("createSpotifyLibrary", () => {
     expect(spotifyRedirectUri("http://localhost:5173/callback")).toBe("http://127.0.0.1:5173/callback");
     expect(library.getValue("client-id")).toBe("");
     expect(library.isConfigured()).toBe(false);
+    expect(library.setupPage?.href).toBe("https://developer.spotify.com/dashboard");
     await library.connect();
     expect(url).toBe("");
     library.setValue("client-id", "mine");
@@ -478,6 +479,26 @@ describe("createSpotifyLibrary", () => {
     expect(library.getValue("unknown")).toBe("");
     library.setValue("unknown", "ignored");
     expect(library.getValue("client-id")).toBe("");
+  });
+
+  it("forgets the client id when the user disconnects", async () => {
+    const tokens = storage();
+    const library = createSpotifyLibrary({
+      fetch: vi.fn(),
+      storage: tokens,
+      session: storage(),
+      redirectUri: "http://127.0.0.1:5173/callback",
+      sleep: async () => {},
+      randomBytes: () => new Uint8Array(64),
+      navigate: () => {},
+      readLocation: () => ({ search: "" }),
+    });
+    library.setValue("client-id", "mine");
+    tokens.setItem("genre-box.spotify.tokens", JSON.stringify({ access_token: "a", refresh_token: "r", expires_at: Date.now() + 3_600_000 }));
+    await library.disconnect();
+    expect(library.getValue("client-id")).toBe("");
+    expect(library.isConfigured()).toBe(false);
+    expect(tokens.getItem("genre-box.spotify.tokens")).toBeNull();
   });
 
   it("clears the session when the client id changes", async () => {

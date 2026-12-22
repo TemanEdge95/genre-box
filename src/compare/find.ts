@@ -12,6 +12,17 @@ export interface CompareSide {
   playlistId: string;
   playlistName: string;
   tracks: CompareTrack[];
+  tags?: Tag[];
+}
+
+export interface MoveDestination {
+  playlistId: string;
+  playlistName: string;
+  tags: Tag[];
+}
+
+export interface MoveReview extends CompareReview {
+  destinations: MoveDestination[];
 }
 
 /** An artist whose tracks show up in more than one playlist being compared. */
@@ -93,4 +104,55 @@ export function findDuplicates(
     });
   }
   return groups.sort((left, right) => left.artistName.localeCompare(right.artistName) || left.artistId.localeCompare(right.artistId));
+}
+
+/**
+ * One group per main artist who has an ordinary track in at least one of the playlists.
+ * Unlike compare, an artist who already sits in only one playlist is still listed.
+ */
+export function findMoveArtists(
+  playlists: readonly PlaylistSummary[],
+  itemsByPlaylist: ReadonlyMap<string, readonly LibraryItem[]>,
+  tagsOf: (playlist: PlaylistSummary) => readonly Tag[] = () => [],
+): CompareGroup[] {
+  const names = new Map(playlists.map((playlist) => [playlist.id, playlist.name]));
+  const tags = new Map(playlists.map((playlist) => [playlist.id, [...tagsOf(playlist)]]));
+  const byArtist = new Map<string, { name: string; sides: Map<string, Map<string, CompareTrack>> }>();
+  for (const playlist of playlists) {
+    for (const item of itemsByPlaylist.get(playlist.id) ?? []) {
+      if (item.kind !== "track" || !item.id) continue;
+      const artist = mainArtistOf(item.artists);
+      if (!artist) continue;
+      const artistEntry = byArtist.get(artist.id) ?? { name: artist.name, sides: new Map() };
+      byArtist.set(artist.id, artistEntry);
+      const tracks = artistEntry.sides.get(playlist.id) ?? new Map<string, CompareTrack>();
+      artistEntry.sides.set(playlist.id, tracks);
+      if (!tracks.has(item.id)) tracks.set(item.id, { id: item.id, name: item.name });
+    }
+  }
+  const groups: CompareGroup[] = [];
+  for (const [artistId, entry] of byArtist) {
+    groups.push({
+      artistId,
+      artistName: entry.name,
+      sides: [...entry.sides]
+        .map(([playlistId, tracks]) => ({
+          playlistId,
+          playlistName: names.get(playlistId) ?? playlistId,
+          tracks: [...tracks.values()].sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id)),
+          tags: tags.get(playlistId) ?? [],
+        }))
+        .sort((left, right) => left.playlistName.localeCompare(right.playlistName) || left.playlistId.localeCompare(right.playlistId)),
+    });
+  }
+  return groups.sort((left, right) => left.artistName.localeCompare(right.artistName) || left.artistId.localeCompare(right.artistId));
+}
+
+export function moveDestinations(
+  playlists: readonly PlaylistSummary[],
+  tagsOf: (playlist: PlaylistSummary) => readonly Tag[],
+): MoveDestination[] {
+  return playlists
+    .map((playlist) => ({ playlistId: playlist.id, playlistName: playlist.name, tags: [...tagsOf(playlist)] }))
+    .sort((left, right) => left.playlistName.localeCompare(right.playlistName) || left.playlistId.localeCompare(right.playlistId));
 }

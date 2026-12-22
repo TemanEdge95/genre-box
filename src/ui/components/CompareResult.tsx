@@ -7,6 +7,7 @@ import CardContent from "@mui/material/CardContent";
 import Typography from "@mui/material/Typography";
 import type { ReactNode } from "react";
 import type { CompareResult } from "../../compare/apply";
+import { finishedCount, unfinishedParts } from "../../plan/progress";
 import { text } from "../../text";
 
 function Stat({ value, label, icon, failed }: { value: number; label: string; icon: ReactNode; failed?: boolean }) {
@@ -26,8 +27,11 @@ export function CompareResultView(props: {
   result: CompareResult;
   onRetry: () => Promise<void>;
   quotaNotice?: string | null;
+  continueDisabled?: boolean;
 }) {
   const sum = (entries: Array<{ trackIds: string[] }>) => entries.reduce((total, entry) => total + entry.trackIds.length, 0);
+  const progress = finishedCount(props.result.parts);
+  const unfinished = unfinishedParts(props.result.parts, props.result.failed.length);
   return (
     <>
     <Card>
@@ -38,14 +42,18 @@ export function CompareResultView(props: {
           <Stat value={sum(props.result.removed)} label={text.result.removed} icon={<SymbolIcon name="remove" aria-hidden="true" />} />
           <Stat value={props.result.failed.length} label={text.result.failed} icon={<SymbolIcon name="warning" aria-hidden="true" />} failed />
         </Box>
+        {progress ? <Typography variant="body2">{text.result.stepsFinished(progress.done, progress.total)}</Typography> : null}
+        {props.result.stopped?.reason === "unknown" ? <Alert severity="warning">{text.result.unanswered}</Alert> : null}
         {props.result.failed.map((failure, index) => (
           <Alert key={index} severity="error">
-            {props.quotaNotice && failure.message === text.library.quotaExceeded ? props.quotaNotice : failure.message}
+            {props.quotaNotice && (failure.message === text.library.quotaExceeded || props.result.stopped?.reason === "quota") ? props.quotaNotice : failure.message}
           </Alert>
         ))}
-        {props.result.failed.length > 0 ? (
+        {unfinished ? (
           <Box className="actions">
-            <Button variant="outlined" onClick={() => void props.onRetry()}>{text.actions.retry}</Button>
+            <Button variant="outlined" disabled={props.continueDisabled} onClick={() => void props.onRetry()}>
+              {props.result.parts ? text.actions.continue : text.actions.retry}
+            </Button>
           </Box>
         ) : null}
       </CardContent>

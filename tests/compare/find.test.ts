@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findDuplicates, playlistsToCompare } from "../../src/compare/find";
+import { findDuplicates, findMoveArtists, playlistsToCompare } from "../../src/compare/find";
 import type { LibraryItem, PlaylistSummary } from "../../src/library/types";
 import { testTagging } from "../support/tagging";
 
@@ -62,5 +62,37 @@ describe("findDuplicates", () => {
     ]));
     expect(groups.map((group) => group.artistId)).toEqual(["ada"]);
     expect(groups[0]?.sides[0]?.tracks).toEqual([{ id: "t1", name: "Song" }]);
+  });
+});
+
+describe("findMoveArtists", () => {
+  it("keeps every main artist, including one who is already in only one playlist", () => {
+    const post = playlist("post", "Post Punk");
+    const rock = playlist("rock", "Rock");
+    const groups = findMoveArtists([post, rock], new Map([
+      ["post", [track("t1", "Song", [{ id: "ada", name: "Ada" }])]],
+      ["rock", [track("t4", "Solo", [{ id: "bea", name: "Bea" }])]],
+    ]));
+    expect(groups.map((group) => group.artistId)).toEqual(["ada", "bea"]);
+    expect(groups[1]?.sides).toEqual([
+      { playlistId: "rock", playlistName: "Rock", tracks: [{ id: "t4", name: "Solo" }], tags: [] },
+    ]);
+  });
+
+  it("keeps each playlist's genre tags with the artist", () => {
+    const post = playlist("post", "New Wave", { description: "#new_wave" });
+    const rock = playlist("rock", "Synth-pop", { description: "#synth_pop" });
+    const groups = findMoveArtists(
+      [post, rock],
+      new Map([
+        ["post", [track("t1", "Song", [{ id: "ada", name: "Depeche Mode" }])]],
+        ["rock", [track("t2", "Live", [{ id: "ada", name: "Depeche Mode" }])]],
+      ]),
+      testTagging.tagsOf,
+    );
+    expect(groups[0]?.sides.map((side) => ({ name: side.playlistName, tags: side.tags }))).toEqual([
+      { name: "New Wave", tags: ["#new_wave"] },
+      { name: "Synth-pop", tags: ["#synth_pop"] },
+    ]);
   });
 });

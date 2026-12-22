@@ -7,7 +7,7 @@ type Point = [number, number];
 type Cam = (x: number, y: number, z: number) => Point;
 type Space = [number, number, number];
 
-export type WaitKind = "welcome" | "sign-in" | "sort-prep" | "sort-save" | "reload-playlists" | "reload-genres" | "compare-prep" | "compare-save" | "empty-crate" | "update";
+export type WaitKind = "welcome" | "sign-in" | "sort-prep" | "sort-save" | "reload-playlists" | "reload-genres" | "compare-prep" | "compare-save" | "move-prep" | "move-save" | "empty-crate" | "update";
 
 function cam(az: number, scale: number, ox: number, oy: number): Cam {
   const c = Math.cos(az);
@@ -375,9 +375,10 @@ function album(P: Cam, x: number, y: number, z: number, rot: number) {
   return { top, sideA, sideB, disc };
 }
 
-function paintAlbum(g: Element, item: ReturnType<typeof album>, hi: boolean) {
+function paintAlbum(g: Element, item: ReturnType<typeof album>, hi: boolean, showTop = true) {
   path(g, item.sideA, "mid");
   path(g, item.sideB, "edge");
+  if (!showTop) return;
   path(g, item.top, hi ? "hi" : "sil");
   path(g, item.disc, hi ? "hi" : "edge");
 }
@@ -402,6 +403,91 @@ const LAND = LOOSE.map((_, i) => {
 function pingpong(t: number, period: number) {
   const p = (t / period) % 2;
   return p < 1 ? p : 2 - p;
+}
+
+const MOVE_STEP = 3.2;
+const MOVE_LOOSE: Array<[number, number, number, number]> = [
+  [78, 28, 1, 0.35], [64, -52, 1, -0.28], [-78, -36, 1, 0.42], [-70, 54, 1, -0.4],
+  [18, 72, 1, 0.18], [-12, -74, 1, -0.22], [40, 50, 1, 0.3], [-34, -58, 1, -0.36],
+];
+const MOVE_HOMES: Point[] = [[-70, 24], [0, -62], [72, 22]];
+
+type MoveAlbum = {
+  from: [number, number, number];
+  to: [number, number, number];
+  rot: number;
+  lift: number;
+  delay: number;
+};
+
+function lerp(a: number, b: number, u: number) {
+  return a + (b - a) * u;
+}
+
+function movePrepAlbums(): MoveAlbum[] {
+  return MOVE_LOOSE.map((item, i) => ({
+    from: [item[0], item[1], item[2]],
+    to: [0, 0, i * MOVE_STEP],
+    rot: item[3],
+    lift: 8,
+    delay: i * 0.04,
+  }));
+}
+
+function moveSaveAlbums(): MoveAlbum[] {
+  const n = MOVE_LOOSE.length;
+  return MOVE_LOOSE.map((_, i) => {
+    const order = n - 1 - i;
+    const home = MOVE_HOMES[order % 3]!;
+    return {
+      from: [0, 0, i * MOVE_STEP],
+      to: [home[0], home[1], Math.floor(order / 3) * MOVE_STEP],
+      rot: 0,
+      lift: 12,
+      delay: order * 0.04,
+    };
+  });
+}
+
+function paintMoveAlbums(g: Element, P: Cam, items: MoveAlbum[], u: number) {
+  const placed = items.map((item, i) => {
+    const k = smooth((u - item.delay) / Math.max(0.001, 1 - item.delay));
+    return {
+      i,
+      k,
+      x: lerp(item.from[0], item.to[0], k),
+      y: lerp(item.from[1], item.to[1], k),
+      z: lerp(item.from[2], item.to[2], k) + Math.sin(k * Math.PI) * item.lift,
+      rot: item.rot * (1 - k),
+    };
+  });
+  const tops = new Set<number>();
+  placed.forEach((item) => {
+    const covered = placed.some((other) => {
+      if (other.i === item.i) return false;
+      const dx = other.x - item.x;
+      const dy = other.y - item.y;
+      return other.z > item.z + 0.2 && dx * dx + dy * dy < 36;
+    });
+    if (!covered) tops.add(item.i);
+  });
+  const s = Math.sin(AZ0);
+  const c = Math.cos(AZ0);
+  placed.sort((left, right) => {
+    const ld = left.x * s + left.y * c;
+    const rd = right.x * s + right.y * c;
+    return ld - rd || left.z - right.z;
+  });
+  placed.forEach((item) => {
+    const showTop = tops.has(item.i);
+    paintAlbum(g, album(P, item.x, item.y, item.z, item.rot), item.k > 0.2 && showTop, showTop);
+  });
+}
+
+function drawMove(svg: SVGSVGElement, t: number, saving: boolean) {
+  const P = cam(AZ0, 1.62, 200, 172);
+  const g = el("g", {}, svg);
+  paintMoveAlbums(g, P, saving ? moveSaveAlbums() : movePrepAlbums(), smooth(pingpong(t, 4.4)));
 }
 
 function drawCompare(svg: SVGSVGElement, t: number, saving: boolean) {
@@ -432,6 +518,8 @@ const drawers: Record<WaitKind, (svg: SVGSVGElement, t: number) => void> = {
   "reload-genres": drawReloadGenres,
   "compare-prep": (svg, t) => drawCompare(svg, t, false),
   "compare-save": (svg, t) => drawCompare(svg, t, true),
+  "move-prep": (svg, t) => drawMove(svg, t, false),
+  "move-save": (svg, t) => drawMove(svg, t, true),
   "empty-crate": drawEmptyCrate,
   update: drawUpdate,
 };

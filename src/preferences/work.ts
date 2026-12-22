@@ -1,6 +1,6 @@
 import { readExcludedTags, writeExcludedTags } from "../compare/excluded";
 import type { LibrarySetup } from "../library/types";
-import { COMPARE_KEY, DRAFT_KEY, LAYOUT_KEY, LIGHT_LOADS_KEY, PLAYLIST_CACHE_KEY, TUTORIAL_KEY } from "./keys";
+import { COMPARE_KEY, DRAFT_KEY, LAYOUT_KEY, LIGHT_LOADS_KEY, MOVE_KEY, PLAYLIST_CACHE_KEY, TUTORIAL_KEY } from "./keys";
 
 /** One settings section that can store a key or an id. */
 export type SetupSection = Pick<LibrarySetup, "label" | "fields" | "getValue" | "setValue">;
@@ -16,6 +16,7 @@ export interface SavedWork {
   howItWorksSeen: boolean;
   draft: unknown;
   compare: unknown;
+  move: unknown;
   playlists: unknown;
   lightLoads: boolean;
 }
@@ -49,6 +50,7 @@ export function readSavedWork(storage: Storage, sections: readonly SetupSection[
     howItWorksSeen: storage.getItem(TUTORIAL_KEY) === "1",
     draft: readJson(storage, DRAFT_KEY),
     compare: readJson(storage, COMPARE_KEY),
+    move: readJson(storage, MOVE_KEY),
     playlists: readJson(storage, PLAYLIST_CACHE_KEY),
     lightLoads: storage.getItem(LIGHT_LOADS_KEY) !== "0",
   };
@@ -69,6 +71,7 @@ export function writeSavedWork(storage: Storage, work: SavedWork, sections: read
   else storage.removeItem(TUTORIAL_KEY);
   writeJson(storage, DRAFT_KEY, work.draft);
   writeJson(storage, COMPARE_KEY, work.compare);
+  writeJson(storage, MOVE_KEY, work.move ?? null);
   writeJson(storage, PLAYLIST_CACHE_KEY, work.playlists);
   storage.setItem(LIGHT_LOADS_KEY, work.lightLoads ? "1" : "0");
 }
@@ -95,6 +98,7 @@ export function parseSavedWork(value: unknown): SavedWork | undefined {
     howItWorksSeen: work.howItWorksSeen,
     draft: work.draft ?? null,
     compare: work.compare ?? null,
+    move: work.move ?? null,
     playlists: work.playlists ?? null,
     lightLoads: work.lightLoads !== false,
   };

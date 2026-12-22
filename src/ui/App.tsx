@@ -20,6 +20,7 @@ import type { CompareReview } from "../compare/find";
 import type { CompareResult } from "../compare/apply";
 import { LibraryQuotaError, type LibraryAccount, type PlaylistSummary } from "../library/types";
 import type { ApplyResult } from "../plan/apply";
+import { unfinishedParts } from "../plan/progress";
 import { confirmCount, type Plan } from "../plan/build";
 import { TUTORIAL_KEY } from "../preferences/keys";
 import { accountLineFor, applyLocale, readLocale, saveLocale, text, type Locale } from "../text";
@@ -37,12 +38,15 @@ import { ProgressBar } from "./components/ProgressBar";
 import { ReloadGenresIcon, ReloadPlaylistsIcon } from "./components/ReloadIcons";
 import { ResultView } from "./components/ResultView";
 import { Settings, type SettingsEditor } from "./components/Settings";
+import { SetupGuide } from "./components/SetupGuide";
+import { MoveView, type MoveFilter } from "./components/MoveView";
 import { WaitFigure } from "./components/WaitFigure";
+import type { MoveReview } from "../compare/find";
 
 /** `checking` is the first screen: it stays while the saved sign-in is tried, so Connect does not flash. */
-type Screen = "checking" | "connect" | "playlists" | "settings" | "scan" | "plan" | "result" | "compare" | "compare-review" | "compare-result";
-type Tool = "sort" | "compare" | "excluded" | "data";
-const TOOLS: Tool[] = ["sort", "compare", "excluded", "data"];
+type Screen = "checking" | "connect" | "setup" | "playlists" | "settings" | "scan" | "plan" | "result" | "compare" | "compare-review" | "compare-result" | "move" | "move-review" | "move-result";
+type Tool = "sort" | "compare" | "move" | "data";
+const TOOLS: Tool[] = ["sort", "compare", "move", "data"];
 type Place = { screen: Screen; help: boolean };
 
 function placeOf(screen: Screen, help: boolean): Place {
@@ -123,11 +127,14 @@ function Shell({ controller }: { controller: AppController }) {
   const [compareReview, setCompareReview] = useState<CompareReview | null>(null);
   const [compareResult, setCompareResult] = useState<CompareResult | null>(null);
   const [compareFilter, setCompareFilter] = useState<CompareFilter>("ask");
+  const [moveReview, setMoveReview] = useState<MoveReview | null>(null);
+  const [moveResult, setMoveResult] = useState<CompareResult | null>(null);
+  const [moveFilter, setMoveFilter] = useState<MoveFilter>("ask");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showHelp, setShowHelp] = useState(false);
   const [filter, setFilter] = useState<Filter>("ask");
-  const [discardAsk, setDiscardAsk] = useState<"plan" | "compare" | "settings" | null>(null);
+  const [discardAsk, setDiscardAsk] = useState<"plan" | "compare" | "move" | "settings" | null>(null);
   const [progress, setProgress] = useState("");
   const [playlistWait, setPlaylistWait] = useState<"reload-playlists" | "reload-genres" | null>(null);
   const [stopped, setStopped] = useState(() => controller.isStopped());
@@ -157,7 +164,7 @@ function Shell({ controller }: { controller: AppController }) {
     setPlaylistWait(null);
     setError(text.status.stopped);
     setScreen((current) => (
-      current === "plan" || current === "result" || current === "settings" || current === "compare-review" || current === "compare-result"
+      current === "plan" || current === "result" || current === "settings" || current === "compare-review" || current === "compare-result" || current === "move-review" || current === "move-result"
         ? current
         : "playlists"
     ));
@@ -207,7 +214,7 @@ function Shell({ controller }: { controller: AppController }) {
       const saved = controller.savedAccount();
       if (saved) setAccount(saved);
       setError(text.status.stopped);
-      setScreen(saved ? "playlists" : controller.setup.isConfigured() ? "connect" : "settings");
+      setScreen(saved ? "playlists" : "connect");
       return;
     }
     const id = ++run.current;
@@ -216,7 +223,7 @@ function Shell({ controller }: { controller: AppController }) {
       setAccount(next);
       if (next) controller.rememberAccount(next);
       if (!next) {
-        setScreen(controller.setup.isConfigured() ? "connect" : "settings");
+        setScreen("connect");
         return;
       }
       try {
@@ -236,6 +243,10 @@ function Shell({ controller }: { controller: AppController }) {
         if (compared) setCompareReview(compared);
         const comparedResult = controller.lastCompareResult();
         if (comparedResult) setCompareResult(comparedResult);
+        const moved = await controller.loadMove();
+        if (moved) setMoveReview(moved);
+        const movedResult = controller.lastMoveResult();
+        if (movedResult) setMoveResult(movedResult);
         setScreen("playlists");
         if (!localStorage.getItem(TUTORIAL_KEY)) setShowHelp(true);
       } catch (reason) {
@@ -301,10 +312,14 @@ function Shell({ controller }: { controller: AppController }) {
       if (!alreadyThere) skipHistory.current = true;
       stackRef.current = stackRef.current.slice(0, next.depth + 1);
       stackRef.current[next.depth] = next.place;
-      if ((leaving === "scan" || leaving === "compare") && next.place.screen === "playlists") stopWork();
+      if ((leaving === "scan" || leaving === "compare" || leaving === "move") && next.place.screen === "playlists") stopWork();
       if (leaving === "result" && next.place.screen === "playlists") void refreshPlaylists();
       if (leaving === "compare-result" && next.place.screen === "playlists") {
         setTool("compare");
+        void refreshPlaylists();
+      }
+      if (leaving === "move-result" && next.place.screen === "playlists") {
+        setTool("move");
         void refreshPlaylists();
       }
       if (leaving === "playlists" && helpRef.current && !next.place.help) localStorage.setItem(TUTORIAL_KEY, "1");
@@ -341,9 +356,10 @@ function Shell({ controller }: { controller: AppController }) {
       if (mounted.current) history.back();
       return;
     }
-    const replace = top.screen === "scan" || top.screen === "compare"
+    const replace = top.screen === "scan" || top.screen === "compare" || top.screen === "move"
       || (top.screen === "plan" && next.screen === "result")
       || (top.screen === "compare-review" && next.screen === "compare-result")
+      || (top.screen === "move-review" && next.screen === "move-result")
       || (top.screen === "settings" && next.screen === "connect");
     if (replace) {
       stack[stack.length - 1] = next;
@@ -416,6 +432,25 @@ function Shell({ controller }: { controller: AppController }) {
     });
   }
 
+  function startMove() {
+    setScreen("move");
+    setError("");
+    setProgress(text.status.checkingPlaylists);
+    const id = ++run.current;
+    void controller.move(readExcludedTags(localStorage), setProgress).then((review) => {
+      if (run.current !== id) return;
+      setMoveReview(review);
+      setMoveFilter("ask");
+      setScreen("move-review");
+    }).catch((reason: unknown) => {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.scanStopped));
+      setScreen("playlists");
+    }).finally(() => {
+      if (run.current === id) setProgress("");
+    });
+  }
+
   function startCompare() {
     setScreen("compare");
     setError("");
@@ -447,6 +482,37 @@ function Shell({ controller }: { controller: AppController }) {
     } catch (reason) {
       if (run.current !== id || isAbortError(reason)) return;
       setError(failureText(controller, reason, text.errors.updateStopped));
+    } finally {
+      if (run.current === id) setProgress("");
+    }
+  }
+
+  async function confirmMove() {
+    setError("");
+    setProgress(text.status.checkingPlaylists);
+    const id = ++run.current;
+    try {
+      const result = await controller.confirmMove(setProgress);
+      if (run.current !== id) return;
+      setMoveResult(result);
+      setScreen("move-result");
+    } catch (reason) {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.updateStopped));
+    } finally {
+      if (run.current === id) setProgress("");
+    }
+  }
+
+  async function retryMove() {
+    setProgress(text.status.retryingFailedAdds);
+    const id = ++run.current;
+    try {
+      const next = await controller.retryMove(setProgress);
+      if (run.current === id) setMoveResult(next);
+    } catch (reason) {
+      if (run.current !== id || isAbortError(reason)) return;
+      setError(failureText(controller, reason, text.errors.retryStopped));
     } finally {
       if (run.current === id) setProgress("");
     }
@@ -514,7 +580,7 @@ function Shell({ controller }: { controller: AppController }) {
         showSettings={screen === "playlists"}
         onSettings={() => setScreen("settings")}
         onMainPage={() => {
-          const go = () => setScreen(account ? "playlists" : controller.setup.isConfigured() ? "connect" : "settings");
+          const go = () => setScreen(account ? "playlists" : "connect");
           if (screen === "settings" && settingsDirtyRef.current) {
             pendingSettingsLeave.current = () => {
               settingsEditor.current?.discard();
@@ -530,7 +596,7 @@ function Shell({ controller }: { controller: AppController }) {
       >
         {progress && screen !== "checking" ? <ProgressBar message={progress} onStop={stopWork} /> : null}
       </AppBar>
-      <main className={screen === "connect" || screen === "playlists" || screen === "settings" || screen === "plan" || screen === "compare-review" || screen === "result" || screen === "compare-result" ? "content has-bottom-nav" : "content"}>
+      <main className={screen === "connect" || screen === "setup" || screen === "playlists" || screen === "settings" || screen === "plan" || screen === "compare-review" || screen === "move-review" || screen === "result" || screen === "compare-result" || screen === "move-result" ? "content has-bottom-nav" : "content"}>
         {error ? <Alert className="motion-enter" severity={error === text.status.stopped ? "info" : "error"} role="alert">{error}</Alert> : null}
         {notice ? <Alert className="motion-enter" severity="success" role="status">{notice}</Alert> : null}
         <div key={screen} className="screen-stack motion-screen">
@@ -542,6 +608,16 @@ function Shell({ controller }: { controller: AppController }) {
               <Typography color="text.secondary">{text.connect.body}</Typography>
             </div>
           </section>
+        ) : null}
+        {screen === "setup" ? (
+          <SetupGuide
+            controller={controller}
+            onConnect={() => {
+              void controller.connect().catch((reason: unknown) => {
+                setError(reason instanceof Error ? reason.message : text.errors.signInNotFinished);
+              });
+            }}
+          />
         ) : null}
         {screen === "settings" ? (
           <Settings
@@ -558,6 +634,8 @@ function Shell({ controller }: { controller: AppController }) {
               setResult(controller.lastResult());
               setCompareReview(await controller.loadCompare());
               setCompareResult(controller.lastCompareResult());
+              setMoveReview(await controller.loadMove());
+              setMoveResult(controller.lastMoveResult());
               setPlaylists(await controller.listPlaylists());
             }}
             onCleared={() => {
@@ -567,6 +645,8 @@ function Shell({ controller }: { controller: AppController }) {
               setResult(null);
               setCompareReview(null);
               setCompareResult(null);
+              setMoveReview(null);
+              setMoveResult(null);
               setError("");
               setNotice("");
               setScreen("playlists");
@@ -584,6 +664,8 @@ function Shell({ controller }: { controller: AppController }) {
                 setResult(null);
                 setCompareReview(null);
                 setCompareResult(null);
+                setMoveReview(null);
+                setMoveResult(null);
                 setError("");
                 const root = placeOf("connect", false);
                 const depth = historyPlace(history.state)?.depth ?? 0;
@@ -634,15 +716,15 @@ function Shell({ controller }: { controller: AppController }) {
             options={[
               { value: "sort", label: text.tools.sort, icon: <SymbolIcon name="sort" fontSize="small" /> },
               { value: "compare", label: text.tools.compare, icon: <SymbolIcon name="compare_arrows" fontSize="small" /> },
-              { value: "excluded", label: text.tools.excluded, icon: <SymbolIcon name="block" fontSize="small" /> },
+              { value: "move", label: text.tools.move, icon: <SymbolIcon name="arrow_forward" fontSize="small" /> },
               { value: "data", label: text.tools.data, icon: <SymbolIcon name="storage" fontSize="small" /> },
             ]}
           />
         ) : null}
-        {screen === "playlists" && !progress && showHelp && (tool === "sort" || tool === "compare") ? (
+        {screen === "playlists" && !progress && showHelp && (tool === "sort" || tool === "compare" || tool === "move") ? (
           <div className="motion-enter">
             <HowItWorks
-              steps={tool === "compare" ? text.compareHowItWorks.steps : text.howItWorks.steps(controller.tagPlace)}
+              steps={tool === "move" ? text.moveHowItWorks.steps : tool === "compare" ? text.compareHowItWorks.steps : text.howItWorks.steps(controller.tagPlace)}
               onClose={() => { localStorage.setItem(TUTORIAL_KEY, "1"); setShowHelp(false); }}
             />
           </div>
@@ -683,8 +765,24 @@ function Shell({ controller }: { controller: AppController }) {
             </CardContent>
           </Card>
         ) : null}
-        {tool === "excluded" ? <ExcludedTags /> : null}
+        {tool === "move" ? (
+          <Card className={quotaReached ? "is-blocked" : undefined}>
+            <CardContent>
+            <fieldset className="source-block" disabled={quotaReached}>
+              <div className="source-heading">
+                <div className="copy-block">
+                  <Typography variant="h5" component="h2">{text.move.title}</Typography>
+                  <Typography variant="body2" color="text.secondary">{text.move.hint}</Typography>
+                </div>
+                <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} disabled={quotaReached} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
+              </div>
+            </fieldset>
+            </CardContent>
+          </Card>
+        ) : null}
         {tool === "data" ? (
+          <>
+          <ExcludedTags />
           <DataView
             controller={controller}
             onEditorChange={(editor) => {
@@ -693,6 +791,7 @@ function Shell({ controller }: { controller: AppController }) {
               setDataAdding(editor.adding);
             }}
           />
+          </>
         ) : null}
           </div>
         ) : null}
@@ -739,13 +838,49 @@ function Shell({ controller }: { controller: AppController }) {
           <CompareResultView
             result={compareResult}
             quotaNotice={quotaNotice(controller)}
+            continueDisabled={quotaReached}
             onRetry={retryCompare}
+          />
+        ) : null}
+        {screen === "move-review" && moveReview && !progress ? (
+          <MoveView
+            review={moveReview}
+            brand={controller.brand}
+            filter={moveFilter}
+            onFilter={setMoveFilter}
+            onChoose={(artistId, choice) => setMoveReview(controller.chooseMoveArtist(artistId, choice))}
+            onCreate={(artistId, playlist) => {
+              const review = controller.createMovePlaylist(artistId, playlist);
+              if (!review) return false;
+              setMoveReview(review);
+              return true;
+            }}
+            onUpdateCreate={(key, playlist) => {
+              const review = controller.updateMovePlaylist(key, playlist);
+              if (!review) return false;
+              setMoveReview(review);
+              return true;
+            }}
+            onRemoveCreate={(key) => {
+              const review = controller.removeMovePlaylist(key);
+              if (review) setMoveReview(review);
+            }}
+            busy={Boolean(progress)}
+          />
+        ) : null}
+        {screen === "move-result" && moveResult ? (
+          <CompareResultView
+            result={moveResult}
+            quotaNotice={quotaNotice(controller)}
+            continueDisabled={quotaReached}
+            onRetry={retryMove}
           />
         ) : null}
         {screen === "result" && result ? (
           <ResultView
             result={result}
             quotaNotice={quotaNotice(controller)}
+            continueDisabled={quotaReached}
             onRetry={retryFailed}
           />
         ) : null}
@@ -754,8 +889,10 @@ function Shell({ controller }: { controller: AppController }) {
         {screen === "playlists" && progress && playlistWait ? <div className="wait-stage"><WaitFigure kind={playlistWait} /></div> : null}
         {screen === "scan" ? <div className="wait-stage"><WaitFigure kind="sort-prep" /></div> : null}
         {screen === "compare" ? <div className="wait-stage"><WaitFigure kind="compare-prep" /></div> : null}
+        {screen === "move" ? <div className="wait-stage"><WaitFigure kind="move-prep" /></div> : null}
         {screen === "plan" && plan && progress ? <div className="wait-stage"><WaitFigure kind="sort-save" /></div> : null}
         {screen === "compare-review" && compareReview && progress ? <div className="wait-stage"><WaitFigure kind="compare-save" /></div> : null}
+        {screen === "move-review" && moveReview && progress ? <div className="wait-stage"><WaitFigure kind="move-save" /></div> : null}
         {screen === "connect" && !progress ? (
           <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.connect.actionsLabel}>
             <div className="bottom-nav-inner">
@@ -765,6 +902,10 @@ function Shell({ controller }: { controller: AppController }) {
                 size="large"
                 startIcon={<BrandIcon brand={controller.brand} decorative />}
                 onClick={() => {
+                  if (!controller.setup.isConfigured()) {
+                    setScreen("setup");
+                    return;
+                  }
                   void controller.connect().catch((reason: unknown) => {
                     setError(reason instanceof Error ? reason.message : text.errors.signInNotFinished);
                   });
@@ -834,25 +975,30 @@ function Shell({ controller }: { controller: AppController }) {
                 )
               ) : null}
               {tool === "sort" && plan ? (
-                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumePlan} disabled={quotaReached} onClick={() => setScreen("plan")}>
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumePlan} disabled={quotaReached && !unfinishedParts(result?.parts, result?.failed.length ?? 0)} onClick={() => setScreen(unfinishedParts(result?.parts, result?.failed.length ?? 0) && result?.stopped ? "result" : "plan")}>
                   <span className="nav-label">{text.actions.resumePlan}</span>
                 </Button>
               ) : null}
               {tool === "compare" && compareReview ? (
-                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumeCompare} disabled={quotaReached} onClick={() => setScreen("compare-review")}>
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumeCompare} disabled={quotaReached && !unfinishedParts(compareResult?.parts, compareResult?.failed.length ?? 0)} onClick={() => setScreen(unfinishedParts(compareResult?.parts, compareResult?.failed.length ?? 0) && compareResult?.stopped ? "compare-result" : "compare-review")}>
                   <span className="nav-label">{text.actions.resumeCompare}</span>
                 </Button>
               ) : null}
-              {tool === "sort" || tool === "compare" ? (
+              {tool === "move" && moveReview ? (
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumeMove} disabled={quotaReached && !unfinishedParts(moveResult?.parts, moveResult?.failed.length ?? 0)} onClick={() => setScreen(unfinishedParts(moveResult?.parts, moveResult?.failed.length ?? 0) && moveResult?.stopped ? "move-result" : "move-review")}>
+                  <span className="nav-label">{text.actions.resumeMove}</span>
+                </Button>
+              ) : null}
+              {tool === "sort" || tool === "compare" || tool === "move" ? (
                 <Button
                   className="nav-primary"
                   variant="contained"
                   size="large"
-                  startIcon={tool === "sort" ? <SymbolIcon name="sort" /> : <SymbolIcon name="compare_arrows" />}
+                  startIcon={tool === "sort" ? <SymbolIcon name="sort" /> : tool === "move" ? <SymbolIcon name="arrow_forward" /> : <SymbolIcon name="compare_arrows" />}
                   disabled={quotaReached || Boolean(progress) || (tool === "sort" && !sourceId)}
-                  onClick={tool === "sort" ? startScan : startCompare}
+                  onClick={tool === "sort" ? startScan : tool === "move" ? startMove : startCompare}
                 >
-                  {tool === "sort" ? text.actions.scan : text.actions.compare}
+                  {tool === "sort" ? text.actions.scan : tool === "move" ? text.actions.move : text.actions.compare}
                 </Button>
               ) : null}
               {tool === "data" ? (
@@ -959,6 +1105,55 @@ function Shell({ controller }: { controller: AppController }) {
             </div>
           </Paper>
         ) : null}
+        {screen === "move-review" && moveReview && !progress ? (
+          <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.move.actionsLabel}>
+            <div className="bottom-nav-inner is-row">
+              <Button
+                className="nav-compact"
+                variant="outlined"
+                size="large"
+                startIcon={<SymbolIcon name="delete" />}
+                aria-label={text.actions.discardMove}
+                disabled={Boolean(progress)}
+                onClick={() => setDiscardAsk("move")}
+              >
+                <span className="nav-label">{text.actions.discardMove}</span>
+              </Button>
+              <Button
+                className="nav-primary"
+                variant="contained"
+                size="large"
+                startIcon={<SymbolIcon name="check" />}
+                disabled={Boolean(progress) || moveReview.groups.every((group) => {
+                  const choice = moveReview.choices[group.artistId];
+                  return !choice || choice === "skip";
+                })}
+                onClick={() => void confirmMove()}
+              >
+                {text.move.update(moveReview.groups.filter((group) => {
+                  const choice = moveReview.choices[group.artistId];
+                  return Boolean(choice) && choice !== "skip";
+                }).length)}
+              </Button>
+            </div>
+          </Paper>
+        ) : null}
+        {screen === "move-result" && moveResult ? (
+          <Paper component="nav" className="bottom-nav" elevation={8} square aria-label={text.actions.backToPlaylists}>
+            <div className="bottom-nav-inner">
+              <Button
+                variant="contained"
+                size="large"
+                onClick={() => void refreshPlaylists().then(() => {
+                  setScreen("playlists");
+                  setTool("move");
+                })}
+              >
+                {text.actions.backToPlaylists}
+              </Button>
+            </div>
+          </Paper>
+        ) : null}
       </main>
       <Dialog
         open={discardAsk !== null}
@@ -996,6 +1191,12 @@ function Shell({ controller }: { controller: AppController }) {
                 void controller.discardCompare().then(() => {
                   setCompareReview(null);
                   setCompareResult(null);
+                  setScreen("playlists");
+                });
+              } else if (kind === "move") {
+                void controller.discardMove().then(() => {
+                  setMoveReview(null);
+                  setMoveResult(null);
                   setScreen("playlists");
                 });
               } else if (kind === "settings") {

@@ -50,4 +50,26 @@ describe("result screens", () => {
     expect(compare.getByText("Removed").classList.contains("stat-caption")).toBe(true);
     expect(compare.getByText("Failed").classList.contains("stat-caption")).toBe(true);
   });
+
+  it("offers Continue when some compare steps are unfinished", () => {
+    const compare = within(
+      render(
+        <CompareResultView
+          result={{
+            added: [{ playlistId: "post", trackIds: ["t2"] }],
+            removed: [{ playlistId: "rock", trackIds: ["t1", "t2"] }],
+            failed: [],
+            parts: [
+              { id: "ada:add", action: "add", status: "done", artistId: "ada", playlistId: "post", trackIds: ["t2"] },
+              { id: "bea:add", action: "add", status: "pending", artistId: "bea", playlistId: "post", trackIds: ["b1"] },
+            ],
+            stopped: { reason: "quota", message: "quota" },
+          }}
+          onRetry={async () => {}}
+        />,
+      ).container,
+    );
+    expect(compare.getByRole("button", { name: "Continue" })).toBeTruthy();
+    expect(compare.getByText("1 of 2 steps finished.")).toBeTruthy();
+  });
 });

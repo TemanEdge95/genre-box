@@ -19,10 +19,13 @@ export const en = {
     disconnect: "Disconnect",
     scan: "Sort",
     compare: "Compare",
+    move: "Move",
     resumePlan: "Resume sort",
     resumeCompare: "Resume compare",
+    resumeMove: "Resume move",
     skipArtist: "Skip",
     discardCompare: "Discard compare",
+    discardMove: "Discard move",
     continue: "Continue",
     save: "Save",
     exportMemory: "Export memory",
@@ -101,6 +104,7 @@ export const en = {
     noPlanToUpdate: "There is no sort to update.",
     noPlanToConfirm: "There is no sort to confirm.",
     noCompareToUpdate: "There is no compare to update.",
+    noMoveToUpdate: "There is no move to update.",
     nothingToRetry: "There is nothing to retry.",
     trackNotInPlan: "That track is no longer in this sort.",
     createFailed: "Could not create the playlist",
@@ -111,7 +115,7 @@ export const en = {
 
   library: {
     requestFailed: (status: number) => `The library request failed (${status}).`,
-    clientIdNeeded: "Save the library client ID in Settings, then connect again.",
+    clientIdNeeded: "Save the library client ID, then connect again.",
     createFailed: (status: number) => `Could not create the playlist (${status}).`,
     addFailed: (status: number) => `Could not add the tracks (${status}).`,
     removeFailed: (status: number) => `Could not remove the tracks (${status}).`,
@@ -165,6 +169,29 @@ export const en = {
     actionsLabel: "Sign-in actions",
   },
 
+  setup: {
+    title: "Set up sign-in",
+    /** Shown first. `libraryName` is the library the user is about to connect. */
+    why: (libraryName: string) =>
+      `${libraryName} needs a small application of your own before Genre Box can open your playlists. There is no shared key inside this app, so this one-time setup stays with you.`,
+    whyTitle: "Why this is needed",
+    dashboardTitle: "Open the developer page",
+    /** `libraryName` is the library whose developer page the Open button opens. */
+    dashboardBody: (libraryName: string) =>
+      `Tap Open, then sign in on the ${libraryName} developer page with the same account you use in the library.`,
+    appTitle: "Create an application",
+    appBody:
+      "Create an application, turn on the library API, and paste this redirect address exactly as it is shown. After you sign in, the library brings you back here.",
+    idTitle: "Paste the client ID",
+    /** Tells the user the bottom button connects as soon as the ID is in the field. */
+    idBody:
+      "Copy the client ID from that application and paste it here. You do not need the secret. When the ID is in the field, tap Connect at the bottom.",
+    /** Opens the library developer page in a new tab. */
+    open: "Open",
+    opening: "Opening the library page.",
+    actionsLabel: "Setup actions",
+  },
+
   wait: {
     welcome: "A vinyl record turning on a turntable",
     "sign-in": "A record moves off the turntable, waits, then is put back",
@@ -174,6 +201,8 @@ export const en = {
     "reload-genres": "Genre marks appear on records while artist genres are looked up",
     "compare-prep": "Album tiles sit scattered around playlist stacks while playlists are checked",
     "compare-save": "The same album tiles settle onto the chosen playlist stacks",
+    "move-prep": "Loose records gather into one stack while artists are collected",
+    "move-save": "Records leave the top of the stack and form separate piles while artists change playlists",
     "empty-crate": "An open empty record crate",
     update: "Each sleeve lifts out of the crate and a new sleeve drops into the same slot",
   },
@@ -202,7 +231,7 @@ export const en = {
       `Put hashtags such as #post_punk in the playlist ${tagPlace}. You can use more than one. If a genre has no playlist yet, one is created.`,
       "Choose a source playlist. It is only read.",
       "Review the sort. Each track follows its main artist: the first credited artist, or the only one. The top suggestion starts selected. Pick every genre that fits, then save. The track is copied to every playlist that has any of those genres.",
-      "Genres on the Excluded tab are left out of suggestions, saved choices, and the playlists tracks go to.",
+      "Genres excluded in Data are left out of suggestions, saved choices, and the playlists tracks go to.",
       "Confirm once. This device remembers your choices. You can move them to another device from Settings.",
     ],
   },
@@ -210,10 +239,20 @@ export const en = {
   compareHowItWorks: {
     title: "How it works",
     steps: [
-      "Compare checks the playlists with genres that you can edit. Playlists with no genres, and playlists that use a hashtag from Excluded, are left out.",
+      "Compare checks the playlists with genres that you can edit. Playlists with no genres, and playlists that use a genre excluded in Data, are left out.",
       "The main artist is the first credited artist, or the only one. A main artist who appears in more than one of those playlists is listed so you can keep them in one playlist.",
       "Pick the playlist to keep, or skip the artist. Nothing is written until you confirm.",
       "Confirm once. Each chosen artist stays in the playlist you picked and is removed from the others.",
+    ],
+  },
+
+  moveHowItWorks: {
+    title: "How it works",
+    steps: [
+      "Move checks the same playlists Compare uses: ones you can edit, with genres, and without a genre excluded in Data.",
+      "Every main artist from those playlists is listed, even if they already sit in only one. The card shows which playlists they are in and the genres of each playlist.",
+      "Pick the playlist to move them to, including a tagged playlist they are not in yet, or create a new one. You can also skip the artist. Nothing is written until you confirm.",
+      "Confirm once. The artist's tracks go to the playlist you picked and leave the other tagged playlists. This device then remembers the genres of that playlist for the artist.",
     ],
   },
 
@@ -235,7 +274,7 @@ export const en = {
     keepData: "Keep data",
     dataCleared: "Saved data cleared.",
     memory: "Memory",
-    memoryHint: "The file keeps your keys, genres, and any sort or compare you still have open.",
+    memoryHint: "The file keeps your keys, genres, and any sort, compare, or move you still have open.",
     locale: "Language",
     signedOut: "Not signed in.",
     actionsLabel: "Settings actions",
@@ -297,19 +336,21 @@ export const en = {
     alreadyPresent: "Already there",
     failed: "Failed",
     removed: "Removed",
+    stepsFinished: (done: number, total: number) => `${done} of ${total} steps finished.`,
+    unanswered: "The library did not answer this step.",
   },
 
   tools: {
     label: "Tools",
     sort: "Sort",
     compare: "Compare",
-    excluded: "Excluded",
+    move: "Move",
     data: "Data",
   },
 
   excluded: {
     title: "Excluded genres",
-    hint: "These hashtags are left out of sorting and comparing. Any playlist that has one of them is skipped.",
+    hint: "These hashtags are left out of sorting, comparing, and moving. Any playlist that has one of them is skipped.",
     empty: "No genres excluded.",
     removeTag: (tag: string) => `Remove ${tag}`,
   },
@@ -343,7 +384,7 @@ export const en = {
 
   compare: {
     title: "Compare playlists",
-    hint: "Only playlists with genres are compared. Playlists with no genres, and playlists that use a hashtag from Excluded, are left out. Each artist should be in one playlist.",
+    hint: "Only playlists with genres are compared. Playlists with no genres, and playlists that use a genre excluded in Data, are left out. Each artist should be in one playlist.",
     nothingToMove: "Every artist is already in one playlist.",
     inPlaylists: (count: number) => `In ${count} playlists`,
     additionalChoices: "Other choices",
@@ -362,6 +403,33 @@ export const en = {
     trackPagesLabel: (playlistName: string) => `Tracks in ${playlistName}`,
     tracks: (count: number) => `${count} ${count === 1 ? "track" : "tracks"}`,
     actionsLabel: "Compare actions",
+    update: (count: number) => `Update ${count} ${count === 1 ? "artist" : "artists"}`,
+  },
+
+  move: {
+    title: "Move an artist",
+    hint: "Move gathers every main artist from the tagged playlists you can edit. Playlists with no genres, and playlists that use a genre excluded in Data, are left out. You choose where each artist should go.",
+    nothingToMove: "No main artists were found in the tagged playlists.",
+    inPlaylists: (count: number) => `In ${count} ${count === 1 ? "playlist" : "playlists"}`,
+    destinations: "Move to",
+    choosePlaylist: "Choose a playlist",
+    notInPlaylist: "Not in this playlist yet",
+    additionalChoices: "Other choices",
+    newPlaylist: "New playlist",
+    playlistNameLabel: "Playlist name",
+    playlistNameFor: (name: string) => `Playlist name for ${name}`,
+    playlistNameHint: "Name for the new playlist.",
+    playlistExists: "A playlist with this name already exists.",
+    removePlaylist: (name: string) => `Remove ${name}`,
+    sidesLabel: (name: string) => `Playlist for ${name}`,
+    skipped: "Skipped. This artist will not be changed.",
+    pagesLabel: "Move pages",
+    previousPage: "Previous",
+    nextPage: "Next",
+    page: (page: number, pages: number) => `${page} of ${pages}`,
+    trackPagesLabel: (playlistName: string) => `Tracks in ${playlistName}`,
+    tracks: (count: number) => `${count} ${count === 1 ? "track" : "tracks"}`,
+    actionsLabel: "Move actions",
     update: (count: number) => `Update ${count} ${count === 1 ? "artist" : "artists"}`,
   },
 };

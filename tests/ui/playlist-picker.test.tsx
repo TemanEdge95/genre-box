@@ -189,13 +189,10 @@ describe("PlaylistPicker layout", () => {
     expect(view.getAllByRole("link", { name: /Open Example Library/ })).toHaveLength(2);
   });
 
-  it("turns delivered playlist covers black-and-white, then tints them with the accent colors", async () => {
+  it("shows delivered playlist covers in their original colors", async () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
-    expect(css).toMatch(/img\.cover\s*\{[^}]*filter:\s*grayscale\(1\)/s);
-    expect(css).toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after\s*\{[^}]*mix-blend-mode:\s*color/s);
-    expect(css).toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after\s*\{[^}]*#64FFDA/s);
-    expect(css).toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after\s*\{[^}]*#03DAC6/s);
-    expect(css).toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after\s*\{[^}]*#018786/s);
+    expect(css).not.toMatch(/img\.cover\s*\{[^}]*filter:\s*grayscale/s);
+    expect(css).not.toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after/);
     const view = within(
       render(<PlaylistPicker brand={testBrand} playlists={playlists} value="" onChange={() => {}} storage={storage()} />).container,
     );

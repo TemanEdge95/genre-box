@@ -58,6 +58,7 @@ describe("createController disconnect", () => {
     saved.setItem("genre-box.quota-retry-at", "2");
     saved.setItem("genre-box.quota-retry-exact", "1");
     saved.setItem("genre-box.compare-draft", "{}");
+    saved.setItem("genre-box.move-draft", "{}");
     saved.setItem("genre-box.how-it-works-seen", "1");
     const forget = vi.fn();
     const disconnect = vi.fn(async () => {});
@@ -82,6 +83,7 @@ describe("createController disconnect", () => {
     expect(saved.getItem("genre-box.playlists")).toBeNull();
     expect(saved.getItem("genre-box.draft")).toBeNull();
     expect(saved.getItem("genre-box.compare-draft")).toBeNull();
+    expect(saved.getItem("genre-box.move-draft")).toBeNull();
     expect(saved.getItem("genre-box.quota-blocked-at")).toBeNull();
     expect(saved.getItem("genre-box.quota-retry-at")).toBeNull();
     expect(saved.getItem("genre-box.quota-retry-exact")).toBeNull();
@@ -116,6 +118,126 @@ describe("createController compare", () => {
     getItems.mockClear();
     await controller.compare(["#archive"]);
     expect(getItems).not.toHaveBeenCalled();
+  });
+});
+
+describe("createController move", () => {
+  it("lists every main artist, including one who is already in only one playlist", async () => {
+    const rows = [
+      { id: "post", name: "Post Punk", description: "#post_punk", trackCount: 1, canAddTracks: true, revision: "r1" },
+      { id: "rock", name: "Rock", description: "#rock", trackCount: 1, canAddTracks: true, revision: "r1" },
+      { id: "mix", name: "Friday Mix", description: "", trackCount: 1, canAddTracks: true, revision: "r1" },
+    ];
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => rows,
+        getItems: async (id: string) => {
+          if (id === "post") return [{ id: "t1", name: "Song", kind: "track" as const, artists: [{ id: "ada", name: "Ada" }] }];
+          if (id === "rock") return [{ id: "t2", name: "Solo", kind: "track" as const, artists: [{ id: "bea", name: "Bea" }] }];
+          return [];
+        },
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {} as never,
+      tutorialStorage: storage(),
+    });
+    const review = await controller.move([]);
+    expect(review.groups.map((group) => group.artistId)).toEqual(["ada", "bea"]);
+    expect(review.choices).toEqual({});
+    expect(review.destinations.map((entry) => entry.playlistId)).toEqual(["post", "rock"]);
+    expect(review.groups[0]?.sides[0]?.tags).toEqual(["#post_punk"]);
+  });
+
+  it("moves an artist into a tagged playlist they are not in yet and remembers that playlist's genres", async () => {
+    const saved = storage();
+    const sources = new Map([["bea", {
+      providerId: "library",
+      artistId: "bea",
+      artistName: "Bea",
+      playlistTags: ["#rock"],
+      sourceTags: [],
+      updatedAt: "t",
+    }]]);
+    const addTracks = vi.fn(async () => {});
+    const removeTracks = vi.fn(async () => {});
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => [
+          { id: "post", name: "Post Punk", description: "#post_punk", trackCount: 1, canAddTracks: true, revision: "r1" },
+          { id: "rock", name: "Rock", description: "#rock", trackCount: 1, canAddTracks: true, revision: "r1" },
+        ],
+        getItems: async (id: string) => {
+          if (id === "rock") return [{ id: "t2", name: "Solo", kind: "track" as const, artists: [{ id: "bea", name: "Bea" }] }];
+          return [];
+        },
+        addTracks,
+        removeTracks,
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {
+        getArtistSource: async (_provider: string, id: string) => sources.get(id) ?? null,
+        saveArtistSource: async (record: { artistId: string }) => void sources.set(record.artistId, record as never),
+      } as never,
+      tutorialStorage: saved,
+    });
+    await controller.move([]);
+    controller.chooseMoveArtist("bea", "post");
+    const outcome = await controller.confirmMove();
+    expect(outcome.failed).toEqual([]);
+    expect(addTracks).toHaveBeenCalledWith("post", ["t2"]);
+    expect(removeTracks).toHaveBeenCalledWith("rock", ["t2"]);
+    expect(sources.get("bea")?.playlistTags).toEqual(["#post_punk"]);
+    expect(saved.getItem("genre-box.move-draft")).toBeTruthy();
+  });
+
+  it("saves the finished move writes when confirm hits the quota", async () => {
+    const saved = storage();
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => [
+          { id: "post", name: "Post Punk", description: "#post_punk", trackCount: 1, canAddTracks: true, revision: "r1" },
+          { id: "rock", name: "Rock", description: "#rock", trackCount: 2, canAddTracks: true, revision: "r1" },
+        ],
+        getItems: async (id: string) => {
+          if (id === "post") return [{ id: "t1", name: "Song", kind: "track" as const, artists: [{ id: "ada", name: "Ada" }] }];
+          if (id === "rock") {
+            return [
+              { id: "t2", name: "Solo", kind: "track" as const, artists: [{ id: "bea", name: "Bea" }] },
+              { id: "t3", name: "Other", kind: "track" as const, artists: [{ id: "bea", name: "Bea" }] },
+            ];
+          }
+          return [];
+        },
+        addTracks: async (playlistId: string, trackIds: string[]) => {
+          if (trackIds.includes("t2") || trackIds.includes("t3")) throw new LibraryQuotaError();
+        },
+        removeTracks: async () => {},
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {
+        getArtistSource: async () => null,
+        saveArtistSource: async () => {},
+      } as never,
+      tutorialStorage: saved,
+    });
+    await controller.move([]);
+    controller.chooseMoveArtist("ada", "rock");
+    controller.chooseMoveArtist("bea", "post");
+    const outcome = await controller.confirmMove();
+    expect(outcome.added.some((move) => move.trackIds.includes("t1"))).toBe(true);
+    expect(outcome.stopped?.reason).toBe("quota");
+    expect(controller.lastMoveResult()?.stopped?.reason).toBe("quota");
+    const again = createController({
+      library: library(),
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: { getArtistSource: async () => null, saveArtistSource: async () => {} } as never,
+      tutorialStorage: saved,
+    });
+    expect(again.lastMoveResult()?.added.some((move) => move.trackIds.includes("t1"))).toBe(true);
+    expect(again.lastMoveResult()?.stopped?.reason).toBe("quota");
   });
 });
 
@@ -247,6 +369,74 @@ describe("createController confirm", () => {
     expect(outcome.failed).toEqual([]);
     expect(sources.get("ada")?.playlistTags).toEqual(["#post_punk"]);
     expect(artists).toEqual([]);
+  });
+
+  it("saves the finished sort writes when confirm hits the quota", async () => {
+    const saved = storage();
+    let creates = 0;
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => [
+          { id: "source", name: "Source", description: "", trackCount: 2, canAddTracks: true },
+        ],
+        getItems: async (id: string) => id === "source"
+          ? [
+            { id: "t1", name: "Song", kind: "track" as const, artists: [{ id: "ada", name: "Ada" }] },
+            { id: "t2", name: "Tune", kind: "track" as const, artists: [{ id: "bea", name: "Bea" }] },
+          ]
+          : [],
+        createPlaylist: async (input: { name: string; description: string }) => {
+          creates += 1;
+          if (creates > 1) throw new LibraryQuotaError();
+          return { id: "created-post", name: input.name, description: input.description, trackCount: 0, canAddTracks: true };
+        },
+        addTracks: async () => {},
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {
+        getArtist: async () => null,
+        getGroup: async () => null,
+        getTrack: async () => null,
+        getArtistSource: async () => null,
+        saveArtist: async () => {},
+        saveGroup: async () => {},
+        saveTrack: async () => {},
+        saveArtistSource: async () => {},
+        deleteTrack: async () => {},
+        replaceAll: async () => {},
+        exportAll: async () => ({ version: 1 as const, artistTags: [], groupTags: [], trackTags: [], artistSources: [] }),
+      } as never,
+      tutorialStorage: saved,
+    });
+    await controller.scan("source");
+    await controller.saveRow("t1", ["#post_punk"], "artist");
+    await controller.saveRow("t2", ["#hip_hop"], "artist");
+    const outcome = await controller.confirm();
+    expect(outcome.created).toHaveLength(1);
+    expect(outcome.stopped?.reason).toBe("quota");
+    expect(controller.lastResult()?.created).toHaveLength(1);
+    expect(controller.quotaRetryAt()).not.toBeNull();
+    const again = createController({
+      library: library(),
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {
+        getArtist: async () => null,
+        getGroup: async () => null,
+        getTrack: async () => null,
+        getArtistSource: async () => null,
+        saveArtist: async () => {},
+        saveGroup: async () => {},
+        saveTrack: async () => {},
+        saveArtistSource: async () => {},
+        deleteTrack: async () => {},
+        replaceAll: async () => {},
+        exportAll: async () => ({ version: 1 as const, artistTags: [], groupTags: [], trackTags: [], artistSources: [] }),
+      } as never,
+      tutorialStorage: saved,
+    });
+    expect(again.lastResult()?.created).toHaveLength(1);
+    expect(again.lastResult()?.stopped?.reason).toBe("quota");
   });
 });
 

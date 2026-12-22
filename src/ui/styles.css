@@ -351,7 +351,7 @@ body {
   display: grid;
   justify-items: start;
   gap: 16px;
-  padding: 8px 0 0;
+  padding: 16px 16px 24px;
 }
 
 .wait-stage {
@@ -455,23 +455,6 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-img.cover {
-  filter: grayscale(1);
-}
-
-.cover-frame:has(> img.cover) {
-  isolation: isolate;
-}
-
-.cover-frame:has(> img.cover)::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(180deg, #64FFDA, #03DAC6, #018786);
-  mix-blend-mode: color;
 }
 
 .cover-empty {
@@ -1121,6 +1104,93 @@ img.cover {
   margin: 16px 0 8px;
 }
 
+.move-to-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 0;
+}
+
+.move-select .MuiOutlinedInput-notchedOutline,
+.move-select .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline,
+.move-select .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
+  border: 0;
+}
+
+.move-select .MuiOutlinedInput-root .MuiSelect-select.MuiSelect-select {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0;
+  padding-right: 0;
+  min-height: 0;
+}
+
+.move-select .MuiSelect-icon {
+  right: 16px;
+}
+
+.move-select .compare-side {
+  width: 100%;
+  padding-right: 48px;
+}
+
+.move-menu .MuiMenuItem-root {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  white-space: normal;
+}
+
+.move-playlist-grid > .move-playlist-search,
+.move-playlist-grid > .move-playlist-empty,
+.move-playlist-grid > .move-playlist-pager {
+  grid-column: 1 / -1;
+}
+
+.move-menu .compare-side {
+  width: 100%;
+  height: 100%;
+}
+
+.move-playlist-pager.MuiListSubheader-root {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  width: 100%;
+  padding: 12px 0 4px;
+  background: transparent;
+  line-height: normal;
+}
+
+.move-playlist-pager > :first-child {
+  justify-self: start;
+}
+
+.move-playlist-pager > :last-child {
+  justify-self: end;
+}
+
+.locale-menu.move-menu .MuiMenuItem-root.Mui-selected,
+.locale-menu.move-menu .MuiMenuItem-root.Mui-selected:hover,
+.locale-menu.move-menu .MuiMenuItem-root.Mui-selected.Mui-focusVisible,
+.locale-menu.move-menu .MuiMenuItem-root:hover {
+  background: transparent;
+  outline: none;
+}
+
+.move-playlist-search.MuiListSubheader-root {
+  padding: 4px 0 12px;
+  background: transparent;
+  line-height: normal;
+}
+
+.move-playlist-empty.MuiListSubheader-root {
+  padding: 4px 4px 12px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  line-height: 1.4;
+}
+
 .compare-creates {
   margin-top: 8px;
 }
@@ -1372,6 +1442,34 @@ img.cover {
   justify-self: start;
 }
 
+.setup-guide .MuiCardContent-root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.setup-step {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.setup-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-heading .MuiSvgIcon-root {
+  color: var(--mui-palette-primary-main, #03DAC6);
+  flex: none;
+}
+
+.setup-detail {
+  word-break: break-all;
+}
+
 .settings-stack {
   display: flex;
   flex-direction: column;
@@ -1520,6 +1618,12 @@ img.cover {
 
 .motion-enter {
   animation: motion-enter var(--motion-short) var(--ease-decelerate) both;
+}
+
+.motion-peer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .motion-peer.is-forward {

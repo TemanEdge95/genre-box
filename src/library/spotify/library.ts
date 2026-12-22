@@ -208,6 +208,7 @@ export function createSpotifyLibrary(deps: {
       },
       value: redirectUri,
     }],
+    setupPage: { href: "https://developer.spotify.com/dashboard" },
     getValue: (fieldId) => (fieldId === CLIENT_FIELD ? readClientId() : ""),
     setValue(fieldId, value) {
       if (fieldId !== CLIENT_FIELD) return;
@@ -219,6 +220,7 @@ export function createSpotifyLibrary(deps: {
     isConfigured: () => Boolean(readClientId()),
     async disconnect() {
       writeTokens(null);
+      deps.storage.removeItem(CLIENT_KEY);
     },
     async connect() {
       const clientId = readClientId();

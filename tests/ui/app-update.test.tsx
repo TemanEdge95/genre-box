@@ -39,6 +39,10 @@ const controller = {
     return null;
   },
   lastCompareResult: () => null,
+  async loadMove() {
+    return null;
+  },
+  lastMoveResult: () => null,
 } as unknown as AppController;
 
 afterEach(() => {

@@ -33,4 +33,39 @@ describe("ResultView", () => {
     expect(css).toMatch(/\.stat-caption\.MuiTypography-root\s*\{[^}]*-webkit-line-clamp:\s*1/s);
     expect(css).toMatch(/\.stat-caption\.MuiTypography-root\s*\{[^}]*overflow:\s*hidden/s);
   });
+
+  it("offers Continue when some sort steps are unfinished, and keeps it disabled while the quota is used up", () => {
+    const unfinished = {
+      created: [{ key: "#post_punk", tags: ["#post_punk"], playlistId: "p", name: "Post Punk" }],
+      added: [],
+      alreadyPresent: [],
+      failed: [],
+      parts: [
+        { id: "create:#post_punk", action: "create" as const, status: "done" as const, key: "#post_punk", trackIds: ["t1"] },
+        { id: "create:#hip_hop", action: "create" as const, status: "failed" as const, key: "#hip_hop", trackIds: ["t2"], message: "quota" },
+      ],
+      stopped: { reason: "quota" as const, message: "quota" },
+    };
+    const open = within(
+      render(
+        <ResultView
+          result={unfinished}
+          onRetry={async () => {}}
+        />,
+      ).container,
+    );
+    expect(open.getByRole("button", { name: "Continue" })).toBeTruthy();
+    expect(open.getByText("1 of 2 steps finished.")).toBeTruthy();
+
+    const blocked = within(
+      render(
+        <ResultView
+          result={unfinished}
+          onRetry={async () => {}}
+          continueDisabled
+        />,
+      ).container,
+    );
+    expect(blocked.getByRole("button", { name: "Continue" })).toHaveProperty("disabled", true);
+  });
 });

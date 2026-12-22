@@ -26,6 +26,7 @@ describe("saved work", () => {
     memory.setItem("genre-box.playlist-layout", "grid");
     memory.setItem("genre-box.light-loads", "0");
     memory.setItem("genre-box.draft", JSON.stringify({ plan: { sourcePlaylistId: "p" } }));
+    memory.setItem("genre-box.move-draft", JSON.stringify({ groups: [], choices: {}, playlists: [] }));
 
     const file = parseMemoryFile({
       version: 1,
@@ -52,6 +53,7 @@ describe("saved work", () => {
     expect(next.getItem("genre-box.playlist-layout")).toBe("grid");
     expect(next.getItem("genre-box.light-loads")).toBe("0");
     expect(JSON.parse(next.getItem("genre-box.draft") ?? "null")).toEqual({ plan: { sourcePlaylistId: "p" } });
+    expect(JSON.parse(next.getItem("genre-box.move-draft") ?? "null")).toEqual({ groups: [], choices: {}, playlists: [] });
   });
 
   it("treats a missing light-load choice as on, and still accepts an older file", () => {

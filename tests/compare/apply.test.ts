@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyCompare, confirmCompare, movesFor } from "../../src/compare/apply";
+import { applyCompare, confirmCompare, continueCompare, movesFor } from "../../src/compare/apply";
 import type { CompareGroup } from "../../src/compare/find";
 import { LibraryQuotaError, type LibraryProvider } from "../../src/library/types";
 import { text } from "../../src/text";
@@ -20,6 +20,16 @@ describe("movesFor", () => {
     expect(movesFor(group, "post")).toEqual({
       add: [{ playlistId: "post", trackIds: ["t2"] }],
       remove: [{ playlistId: "rock", trackIds: ["t1", "t2"] }],
+    });
+  });
+
+  it("adds every track of the artist to a tagged playlist they are not in yet", () => {
+    expect(movesFor(group, "wave")).toEqual({
+      add: [{ playlistId: "wave", trackIds: ["t1", "t2"] }],
+      remove: [
+        { playlistId: "post", trackIds: ["t1"] },
+        { playlistId: "rock", trackIds: ["t1", "t2"] },
+      ],
     });
   });
 
@@ -64,6 +74,19 @@ describe("applyCompare", () => {
     return { provider, addTracks, removeTracks };
   }
 
+  it("moves an artist into a tagged playlist they are not in yet", async () => {
+    const { provider, addTracks, removeTracks } = library();
+    const result = await applyCompare({
+      provider,
+      groups: [group],
+      choices: new Map([["ada", "wave"]]),
+    });
+    expect(addTracks).toHaveBeenCalledWith("wave", ["t1", "t2"]);
+    expect(removeTracks).toHaveBeenCalledWith("post", ["t1"]);
+    expect(removeTracks).toHaveBeenCalledWith("rock", ["t1", "t2"]);
+    expect(result.failed).toEqual([]);
+  });
+
   it("adds before it removes, and writes nothing for an artist with no choice", async () => {
     const { provider, addTracks, removeTracks } = library();
     const order: string[] = [];
@@ -105,11 +128,12 @@ describe("applyCompare", () => {
 
     const blocked = library();
     blocked.addTracks.mockRejectedValue(new LibraryQuotaError(null));
-    await expect(applyCompare({
+    const stopped = await applyCompare({
       provider: blocked.provider,
       groups: [group],
       choices: new Map([["ada", "post"]]),
-    })).rejects.toBeInstanceOf(LibraryQuotaError);
+    });
+    expect(stopped.stopped?.reason).toBe("quota");
     expect(blocked.removeTracks).not.toHaveBeenCalled();
   });
 
@@ -199,5 +223,96 @@ describe("applyCompare", () => {
       description: "Tracks for these genres: none.",
       isPublic: false,
     });
+  });
+
+  it("keeps the first artist's writes when a later artist hits the quota", async () => {
+    const second: CompareGroup = {
+      artistId: "bea",
+      artistName: "Bea",
+      sides: [
+        { playlistId: "rock", playlistName: "Rock", tracks: [{ id: "b1", name: "Other" }] },
+        { playlistId: "drive", playlistName: "Night Drive", tracks: [{ id: "b1", name: "Other" }] },
+      ],
+    };
+    const { provider, addTracks, removeTracks } = library();
+    addTracks.mockImplementation(async (_playlistId, trackIds) => {
+      if (trackIds.includes("b1")) throw new LibraryQuotaError(null);
+    });
+    const result = await applyCompare({
+      provider,
+      groups: [group, second],
+      choices: new Map([["ada", "post"], ["bea", "post"]]),
+    });
+    expect(result.added).toEqual([{ playlistId: "post", trackIds: ["t2"] }]);
+    expect(result.removed).toEqual([{ playlistId: "rock", trackIds: ["t1", "t2"] }]);
+    expect(result.stopped?.reason).toBe("quota");
+    expect(result.parts?.some((part) => part.artistId === "bea" && part.status !== "done")).toBe(true);
+    expect(removeTracks).toHaveBeenCalledTimes(1);
+  });
+
+  it("continues only the unfinished compare writes", async () => {
+    const second: CompareGroup = {
+      artistId: "bea",
+      artistName: "Bea",
+      sides: [
+        { playlistId: "rock", playlistName: "Rock", tracks: [{ id: "b1", name: "Other" }] },
+        { playlistId: "drive", playlistName: "Night Drive", tracks: [{ id: "b1", name: "Other" }] },
+      ],
+    };
+    const { provider, addTracks, removeTracks } = library();
+    let blocked = true;
+    addTracks.mockImplementation(async (_playlistId, trackIds) => {
+      if (blocked && trackIds.includes("b1")) throw new LibraryQuotaError(null);
+    });
+    const stopped = await applyCompare({
+      provider,
+      groups: [group, second],
+      choices: new Map([["ada", "post"], ["bea", "post"]]),
+    });
+    blocked = false;
+    addTracks.mockClear();
+    removeTracks.mockClear();
+    const continued = await continueCompare({
+      provider,
+      groups: [group, second],
+      choices: new Map([["ada", "post"], ["bea", "post"]]),
+      result: stopped,
+    });
+    expect(addTracks).toHaveBeenCalledTimes(1);
+    expect(addTracks).toHaveBeenCalledWith("post", ["b1"]);
+    expect(removeTracks).toHaveBeenCalledWith("rock", ["b1"]);
+    expect(removeTracks).toHaveBeenCalledWith("drive", ["b1"]);
+    expect(continued.added).toEqual([
+      { playlistId: "post", trackIds: ["t2"] },
+      { playlistId: "post", trackIds: ["b1"] },
+    ]);
+    expect(continued.stopped).toBeUndefined();
+  });
+
+  it("on continue, skips an unknown add when the kept playlist already has the tracks", async () => {
+    const { provider, addTracks, removeTracks } = library();
+    addTracks.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const stopped = await applyCompare({
+      provider,
+      groups: [group],
+      choices: new Map([["ada", "post"]]),
+    });
+    expect(stopped.parts?.some((part) => part.action === "add" && part.status === "unknown")).toBe(true);
+    expect(removeTracks).not.toHaveBeenCalled();
+    addTracks.mockClear();
+    const getItems = vi.spyOn(provider, "getItems").mockResolvedValue([
+      { id: "t1", name: "Song", kind: "track", artists: [{ id: "ada", name: "Ada" }] },
+      { id: "t2", name: "Live", kind: "track", artists: [{ id: "ada", name: "Ada" }] },
+    ]);
+    const continued = await continueCompare({
+      provider,
+      groups: [group],
+      choices: new Map([["ada", "post"]]),
+      result: stopped,
+    });
+    expect(getItems).toHaveBeenCalledWith("post");
+    expect(addTracks).not.toHaveBeenCalled();
+    expect(removeTracks).toHaveBeenCalledWith("rock", ["t1", "t2"]);
+    expect(continued.stopped).toBeUndefined();
   });
 });

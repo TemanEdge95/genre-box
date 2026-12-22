@@ -5,7 +5,7 @@ import { App } from "../../src/ui/App";
 import { createWaitSvg, drawWaitFigure } from "../../src/ui/waitFigures";
 import type { AppController } from "../../src/app/controller";
 import type { Plan } from "../../src/plan/build";
-import type { CompareReview } from "../../src/compare/find";
+import type { CompareReview, MoveReview } from "../../src/compare/find";
 
 const plan: Plan = {
   sourcePlaylistId: "p",
@@ -121,6 +121,32 @@ const controller = {
     throw new Error("unused");
   },
   lastCompareResult: () => null,
+  async loadMove() {
+    return null;
+  },
+  async discardMove() {},
+  async move() {
+    throw new Error("unused");
+  },
+  chooseMoveArtist() {
+    throw new Error("unused");
+  },
+  createMovePlaylist() {
+    throw new Error("unused");
+  },
+  updateMovePlaylist() {
+    throw new Error("unused");
+  },
+  removeMovePlaylist() {
+    throw new Error("unused");
+  },
+  async confirmMove() {
+    throw new Error("unused");
+  },
+  async retryMove() {
+    throw new Error("unused");
+  },
+  lastMoveResult: () => null,
   stop() {},
   resume() {},
   isStopped: () => false,
@@ -282,6 +308,52 @@ describe("waiting animations", () => {
     expect(view.queryByRole("heading", { name: "Mara Vale" })).toBeNull();
   });
 
+  it("shows a waiting figure while playlists are prepared for moving", async () => {
+    const moving = {
+      ...controller,
+      async move() {
+        return new Promise<MoveReview>(() => undefined);
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={moving} storageAvailable />).container);
+    fireEvent.click(within(await view.findByRole("group", { name: "Tools" })).getByRole("button", { name: "Move" }));
+    fireEvent.click(within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Move" }));
+    const figure = await view.findByRole("img", { name: "Loose records gather into one stack while artists are collected" });
+    expect(figure.closest(".wait-stage")).toBeTruthy();
+    expect(figure.closest(".motion-screen")).toBeNull();
+  });
+
+  it("shows a waiting figure while the moving plan is saved", async () => {
+    const review: MoveReview = {
+      groups: [
+        {
+          artistId: "a",
+          artistName: "Mara Vale",
+          sides: [{ playlistId: "one", playlistName: "Night Drive", tracks: [{ id: "t1", name: "Song" }], tags: ["#darkwave"] }],
+        },
+      ],
+      choices: { a: "one" },
+      destinations: [{ playlistId: "one", playlistName: "Night Drive", tags: ["#darkwave"] }],
+    };
+    const saving = {
+      ...controller,
+      async loadMove() {
+        return review;
+      },
+      async confirmMove() {
+        return new Promise<never>(() => undefined);
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={saving} storageAvailable />).container);
+    fireEvent.click(within(await view.findByRole("group", { name: "Tools" })).getByRole("button", { name: "Move" }));
+    fireEvent.click(view.getByRole("button", { name: "Resume move" }));
+    fireEvent.click(view.getByRole("button", { name: "Update 1 artist" }));
+    const figure = await view.findByRole("img", { name: "Records leave the top of the stack and form separate piles while artists change playlists" });
+    expect(figure.closest(".wait-stage")).toBeTruthy();
+    expect(figure.closest(".motion-screen")).toBeNull();
+    expect(view.queryByRole("heading", { name: "Mara Vale" })).toBeNull();
+  });
+
   it("centers the sort and compare waiting figures on the app screen", async () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
     expect(css).toMatch(/\.wait-stage\s*\{[^}]*place-items:\s*center/s);
@@ -293,6 +365,41 @@ describe("waiting animations", () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
     expect(css).toMatch(/\.wait-figure\s*\{[^}]*width:\s*min\(100%,\s*240px\)/s);
     expect(css).not.toMatch(/\.wait-figure\.is-wide/);
+  });
+
+  function pathCount(kind: "move-prep" | "move-save" | "compare-prep" | "compare-save", t: number) {
+    const host = document.createElement("div");
+    const svg = createWaitSvg(host);
+    drawWaitFigure(svg, kind, t);
+    return svg.querySelectorAll("path").length;
+  }
+
+  function pathYs(kind: "move-save", t: number) {
+    const host = document.createElement("div");
+    const svg = createWaitSvg(host);
+    drawWaitFigure(svg, kind, t);
+    const ys: number[] = [];
+    svg.querySelectorAll("path").forEach((path) => {
+      const nums = (path.getAttribute("d") ?? "").match(/-?\d+(?:\.\d+)?/g) ?? [];
+      for (let i = 1; i < nums.length; i += 2) ys.push(Number(nums[i]));
+    });
+    return ys;
+  }
+
+  it("gathers loose records into one stack while artists are collected", () => {
+    expect(pathCount("move-prep", 0)).toBe(32);
+    expect(pathCount("move-prep", 4.4)).toBe(18);
+    expect(pathCount("move-prep", 0)).not.toBe(pathCount("compare-prep", 0));
+  });
+
+  it("splits the stack from the top into separate piles while artists change playlists", () => {
+    expect(pathCount("move-save", 0)).toBe(18);
+    expect(pathCount("move-save", 4.4)).toBe(22);
+    expect(pathCount("move-save", 0)).not.toBe(pathCount("compare-save", 0));
+    const start = pathYs("move-save", 0);
+    const early = pathYs("move-save", 0.44);
+    expect(Math.min(...early)).toBeLessThan(Math.min(...start));
+    expect(Math.max(...early)).toBeCloseTo(Math.max(...start), 1);
   });
 
   it("replaces crate sleeves one by one on the update figure", () => {
