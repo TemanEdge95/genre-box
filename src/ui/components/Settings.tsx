@@ -20,6 +20,7 @@ import { SymbolSwitch } from "./SymbolSwitch";
 import type { AppController } from "../../app/controller";
 import { APP_VERSION } from "../../app/version";
 import type { LibraryAccount } from "../../library/types";
+import { applyTheme, readTheme, saveTheme, type ThemeName } from "../../preferences/theme";
 import { LOCALES, accountLineFor, text, type Locale } from "../../text";
 import { BrandIcon } from "./Credit";
 import { LocaleMark } from "./LocaleMark";
@@ -61,6 +62,7 @@ export function Settings({
   const [unlocked, setUnlocked] = useState<Record<string, boolean>>({});
   const [message, setMessage] = useState("");
   const [lightLoads, setLightLoads] = useState(() => controller.lightLoads?.() ?? true);
+  const [themeName, setThemeName] = useState<ThemeName>(() => readTheme());
   const [clearAsk, setClearAsk] = useState(false);
   const dirty = sections.some((section) =>
     section.fields.some((field) => (values[keyOf(section, field.id)] ?? "") !== section.getValue(field.id)),
@@ -162,6 +164,31 @@ export function Settings({
                     </span>
                   </MenuItem>
                 ))}
+              </Select>
+            </FormControl>
+          </Box>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent>
+          <Box component="section" aria-labelledby="settings-theme">
+            <Typography variant="h6" component="h3" id="settings-theme">{text.settings.theme}</Typography>
+            <Typography variant="body2" color="text.secondary">{text.settings.themeHint}</Typography>
+            <FormControl fullWidth className="locale-select">
+              <Select
+                labelId="settings-theme"
+                value={themeName}
+                IconComponent={ExpandMoreSymbol}
+                MenuProps={{ slotProps: { paper: { className: "locale-menu" } } }}
+                onChange={(event) => {
+                  const next = event.target.value as ThemeName;
+                  saveTheme(next);
+                  applyTheme(next);
+                  setThemeName(next);
+                }}
+              >
+                <MenuItem value="plain">{text.settings.themePlain}</MenuItem>
+                <MenuItem value="glass">{text.settings.themeGlass}</MenuItem>
               </Select>
             </FormControl>
           </Box>

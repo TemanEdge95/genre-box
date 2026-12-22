@@ -2,6 +2,7 @@
 export const LAYOUT_KEY = "genre-box.playlist-layout";
 export const DATA_LAYOUT_KEY = "genre-box.data-layout";
 export const LOCALE_KEY = "genre-box.locale";
+export const THEME_KEY = "genre-box.theme";
 export const TUTORIAL_KEY = "genre-box.how-it-works-seen";
 export const EXCLUDED_KEY = "genre-box.excluded-tags";
 /** Older saves kept excluded tags under the compare screen. Still read so those tags stay. */

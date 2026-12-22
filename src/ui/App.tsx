@@ -23,6 +23,7 @@ import type { ApplyResult } from "../plan/apply";
 import { unfinishedParts } from "../plan/progress";
 import { confirmCount, type Plan } from "../plan/build";
 import { TUTORIAL_KEY } from "../preferences/keys";
+import { applyTheme, readTheme } from "../preferences/theme";
 import { accountLineFor, applyLocale, readLocale, saveLocale, text, type Locale } from "../text";
 import { AppBar } from "./components/AppBar";
 import { ChoiceBar } from "./components/ChoiceBar";
@@ -88,6 +89,7 @@ function failureText(controller: AppController, reason: unknown, fallback: strin
 
 export function App(props: { controller: AppController | null; storageAvailable: boolean }) {
   applyLocale(readLocale());
+  applyTheme(readTheme());
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />

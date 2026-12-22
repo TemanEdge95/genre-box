@@ -190,6 +190,16 @@ describe("MoveView", () => {
     expect(within(document.body).queryByRole("option", { name: /New Wave/ })).toBeNull();
   });
 
+  it("gives the Move search an opaque background on Plain", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(
+      /\[data-theme="plain"\]\s*\.move-playlist-search\.MuiListSubheader-root\s*\{[^}]*background:\s*#1E1E1E/s,
+    );
+    expect(css).not.toMatch(
+      /\[data-theme="glass"\]\s*\.move-playlist-search\.MuiListSubheader-root\s*\{[^}]*background:\s*#1E1E1E/s,
+    );
+  });
+
   it("keeps skipped artists on their own list, between ask and ready", () => {
     const skipped: MoveReview = {
       ...review,

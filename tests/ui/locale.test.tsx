@@ -156,7 +156,7 @@ describe("locale", () => {
     const view = within(container);
     fireEvent.click(await view.findByRole("button", { name: "Settings" }));
     const headings = [...container.querySelectorAll(".settings-stack h3")].map((heading) => heading.textContent);
-    expect(headings).toEqual(["Account", "Language", "API", "Loading", "Memory", "About"]);
+    expect(headings).toEqual(["Account", "Language", "Theme", "API", "Loading", "Memory", "About"]);
   });
 
   it("shows the app version in the About card at the bottom of settings", async () => {
@@ -214,7 +214,8 @@ describe("locale", () => {
     expect((view.getByRole("button", { name: "Сохранить" }) as HTMLButtonElement).disabled).toBe(true);
     expect(view.getByRole("heading", { name: "Настройки" })).toBeTruthy();
     expect(view.getByRole("button", { name: "Главная" })).toBeTruthy();
-    expect(view.getByRole("combobox").textContent).toContain("Русский");
+    expect(view.getByRole("combobox", { name: "Language" }).textContent).toContain("Русский");
+    expect(view.getByText("Тема меняет вид всего приложения: панели, элементы управления и иконки.")).toBeTruthy();
   });
 
   it("spaces the language dropdown below the heading and paints it like a dialog", async () => {
