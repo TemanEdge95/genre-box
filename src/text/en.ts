@@ -369,6 +369,7 @@ export const en = {
     source: "Genres",
     none: "None",
     removeTag: (tag: string) => `Remove ${tag}`,
+    removeArtist: (name: string) => `Remove ${name}`,
     addArtist: "Add artist",
     artistsDivider: "Artists",
     count: (shown: number, total: number) =>

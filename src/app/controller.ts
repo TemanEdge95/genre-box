@@ -54,6 +54,8 @@ export interface AppController {
    * Returns false when the name is empty or an artist with that name is already saved.
    */
   addArtist(artist: { name: string; tags: readonly Tag[] }): Promise<boolean>;
+  /** Forgets a saved artist and the tags remembered for them. */
+  removeArtist(artistId: string): Promise<void>;
   loadDraft(): Promise<Plan | null>;
   discardDraft(): Promise<void>;
   scan(sourcePlaylistId: string, onProgress?: (message: string) => void): Promise<Plan>;
@@ -536,6 +538,16 @@ export function createController(input: {
         updatedAt: new Date().toISOString(),
       });
       return true;
+    },
+    async removeArtist(artistId) {
+      const file = await memory.exportAll();
+      await memory.replaceAll({
+        version: 1,
+        artistTags: file.artistTags.filter((record) => record.providerId !== library.id || record.artistId !== artistId),
+        groupTags: file.groupTags.filter((record) => record.providerId !== library.id || !record.artistIds.includes(artistId)),
+        trackTags: file.trackTags,
+        artistSources: file.artistSources.filter((record) => record.providerId !== library.id || record.artistId !== artistId),
+      });
     },
     async loadDraft() {
       draft = readDraft(tutorialStorage);

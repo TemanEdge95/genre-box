@@ -233,6 +233,22 @@ export function DataView(props: { controller: AppController; onEditorChange?: (e
     setNameTaken(false);
   }
 
+  async function removeArtist(artistId: string) {
+    await props.controller.removeArtist(artistId);
+    const next = await props.controller.exportMemory();
+    setFile(next);
+    setDrafts((current) => {
+      const copy = { ...current };
+      delete copy[artistId];
+      return copy;
+    });
+    setCustom((current) => {
+      const copy = { ...current };
+      delete copy[artistId];
+      return copy;
+    });
+  }
+
   function toggleLayout() {
     const next: Layout = layout === "grid" ? "list" : "grid";
     setLayout(next);
@@ -323,7 +339,16 @@ export function DataView(props: { controller: AppController; onEditorChange?: (e
           {visible.map((artist) => (
             <Card key={artist.artistId} className="track-card" variant="outlined">
               <CardContent>
-                <Typography variant="h6" component="h3">{artist.artistName}</Typography>
+                <Box className="data-artist-heading">
+                  <Typography variant="h6" component="h3">{artist.artistName}</Typography>
+                  <IconButton
+                    aria-label={text.data.removeArtist(artist.artistName)}
+                    disabled={adding}
+                    onClick={() => void removeArtist(artist.artistId)}
+                  >
+                    <SymbolIcon name="delete" />
+                  </IconButton>
+                </Box>
                 {artist.artistId.startsWith("manual-") ? null : (
                   <SourceLink brand={props.controller.brand} kind="artist" id={artist.artistId} />
                 )}

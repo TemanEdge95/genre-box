@@ -1318,6 +1318,19 @@ body {
   background-image: none;
 }
 
+.data-artist-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.data-artist-heading h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .data-group {
   display: grid;
   gap: 12px;

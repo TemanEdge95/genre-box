@@ -1,6 +1,8 @@
+import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { createController } from "../../src/app/controller";
 import { LibraryQuotaError, type LibraryProvider, type LibrarySetup } from "../../src/library/types";
+import { openMemory } from "../../src/memory/db";
 import { testBrand } from "../support/brand";
 import { testTagging } from "../support/tagging";
 
@@ -783,5 +785,49 @@ describe("createController genre tags", () => {
       sourceTags: [{ tag: "#post_punk", weight: 2 }],
       updatedAt: "t",
     }]);
+  });
+
+  it("forgets a saved artist and the tags remembered for them", async () => {
+    const memory = await openMemory();
+    await memory.saveArtistSource({
+      providerId: "library",
+      artistId: "ada",
+      artistName: "Ada",
+      playlistTags: ["#punk_rock"],
+      sourceTags: [{ tag: "#gothic_rock", weight: 2 }],
+      updatedAt: "t",
+    });
+    await memory.saveArtistSource({
+      providerId: "library",
+      artistId: "bob",
+      artistName: "Bob",
+      playlistTags: [],
+      sourceTags: [{ tag: "#coldwave", weight: 1 }],
+      updatedAt: "t",
+    });
+    await memory.saveArtist({
+      providerId: "library",
+      artistId: "ada",
+      artistName: "Ada",
+      tags: ["#saved"],
+      updatedAt: "t",
+    });
+    await memory.saveGroup({
+      providerId: "library",
+      artistIds: ["ada", "bob"],
+      tags: ["#group"],
+      updatedAt: "t",
+    });
+    const controller = createController({
+      library: library(),
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory,
+      tutorialStorage: storage(),
+    });
+    await controller.removeArtist("ada");
+    const file = await memory.exportAll();
+    expect(file.artistSources.map((record) => record.artistId)).toEqual(["bob"]);
+    expect(file.artistTags).toEqual([]);
+    expect(file.groupTags).toEqual([]);
   });
 });

@@ -70,6 +70,7 @@ const controller = {
   async addArtist() {
     return true;
   },
+  async removeArtist() {},
   async loadDraft() {
     return null;
   },

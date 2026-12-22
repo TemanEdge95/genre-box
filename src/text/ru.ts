@@ -368,6 +368,7 @@ export const ru: Messages = {
     source: "Жанры",
     none: "Нет",
     removeTag: (tag: string) => `Удалить ${tag}`,
+    removeArtist: (name: string) => `Удалить ${name}`,
     addArtist: "Добавить артиста",
     artistsDivider: "Артисты",
     count: (shown: number, total: number) =>

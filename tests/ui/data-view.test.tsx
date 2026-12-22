@@ -26,8 +26,9 @@ function controller(
   file: MemoryFile,
   saveArtistGenres = vi.fn(async () => {}),
   addArtist = vi.fn(async () => true),
+  removeArtist = vi.fn(async () => {}),
 ): AppController {
-  return { exportMemory: async () => file, saveArtistGenres, addArtist, brand: testBrand } as unknown as AppController;
+  return { exportMemory: async () => file, saveArtistGenres, addArtist, removeArtist, brand: testBrand } as unknown as AppController;
 }
 
 describe("DataView", () => {
@@ -200,6 +201,36 @@ describe("DataView", () => {
     const empty = within(render(<DataView controller={controller(memory(0))} />).container);
     expect(await empty.findByText("No saved artists yet.")).toBeTruthy();
     expect(empty.queryByRole("separator", { name: "Artists" })).toBeNull();
+  });
+
+  it("removes an artist from saved genres when asked", async () => {
+    let file = memory(2);
+    const removeArtist = vi.fn(async (artistId: string) => {
+      file = { ...file, artistSources: file.artistSources.filter((record) => record.artistId !== artistId) };
+    });
+    const view = within(render(<DataView controller={{
+      exportMemory: async () => file,
+      saveArtistGenres: async () => {},
+      addArtist: async () => true,
+      removeArtist,
+      brand: testBrand,
+    } as unknown as AppController} />).container);
+    expect(await view.findByRole("heading", { name: "Artist 00" })).toBeTruthy();
+    const card = within(view.getByRole("heading", { name: "Artist 00" }).closest(".track-card") as HTMLElement);
+    const remove = card.getByRole("button", { name: "Remove Artist 00" });
+    expect(remove.querySelector("[data-symbol='delete']")).toBeTruthy();
+    fireEvent.click(remove);
+    await expect.poll(() => view.queryByRole("heading", { name: "Artist 00" })).toBeNull();
+    expect(removeArtist).toHaveBeenCalledWith("a00");
+    expect(view.getByRole("heading", { name: "Artist 01" })).toBeTruthy();
+  });
+
+  it("locks the artist remove button while a new artist is being added", async () => {
+    const view = within(render(<DataView controller={controller(memory(1))} />).container);
+    expect(await view.findByRole("heading", { name: "Artist 00" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Add artist" }));
+    const existing = within(view.getByRole("heading", { name: "Artist 00" }).closest(".track-card") as HTMLElement);
+    expect((existing.getByRole("button", { name: "Remove Artist 00" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("opens a new artist card, locks the rest of Data, and saves only when asked", async () => {

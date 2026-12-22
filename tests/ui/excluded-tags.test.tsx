@@ -17,17 +17,16 @@ function storage(): Storage {
 }
 
 describe("ExcludedTags", () => {
-  it("shows the empty crate outside the card when no tags are excluded", () => {
+  it("shows the empty message without the crate when no tags are excluded", () => {
     const view = within(render(<ExcludedTags storage={storage()} />).container);
     const empty = view.getByText("No genres excluded.");
-    expect(empty.closest(".empty-list")).toBeTruthy();
-    expect(view.getByRole("img", { name: "An open empty record crate" }).closest(".empty-list")).toBeTruthy();
+    expect(view.queryByRole("img", { name: "An open empty record crate" })).toBeNull();
     expect(view.getByRole("heading", { name: "Excluded genres" }).closest(".MuiCard-root")).toBeTruthy();
-    expect(empty.closest(".MuiCard-root")).toBeNull();
+    expect(empty.closest(".MuiCard-root")).toBeTruthy();
     expect(view.getByLabelText("Genre name")).toBeTruthy();
   });
 
-  it("hides the empty crate after a tag is added", () => {
+  it("hides the empty message after a tag is added", () => {
     const view = within(render(<ExcludedTags storage={storage()} />).container);
     fireEvent.change(view.getByLabelText("Genre name"), { target: { value: "#archive" } });
     const add = view.getByRole("button", { name: "Add", exact: true });

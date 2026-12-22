@@ -40,6 +40,7 @@ const controller = {
   async addArtist() {
     return true;
   },
+  async removeArtist() {},
   async loadDraft() {
     return null;
   },
@@ -849,6 +850,7 @@ describe("App", () => {
         added.push(artist);
         return true;
       },
+      async removeArtist() {},
     } satisfies AppController;
     const view = within(render(<App controller={signedIn} storageAvailable />).container);
     fireEvent.click(within(await view.findByRole("group", { name: "Tools" })).getByRole("button", { name: "Data" }));
@@ -898,6 +900,7 @@ describe("App", () => {
         added.push(artist);
         return true;
       },
+      async removeArtist() {},
     } satisfies AppController;
     const view = within(render(<App controller={signedIn} storageAvailable />).container);
     fireEvent.click(within(await view.findByRole("group", { name: "Tools" })).getByRole("button", { name: "Data" }));

@@ -44,6 +44,7 @@ function setupController(overrides: Partial<AppController> = {}) {
     async addArtist() {
       return true;
     },
+    async removeArtist() {},
     async loadDraft() {
       return null;
     },
