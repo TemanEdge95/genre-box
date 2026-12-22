@@ -423,6 +423,8 @@ function Shell({ controller }: { controller: AppController }) {
       if (run.current !== id) return;
       setPlan(next);
       setScreen("plan");
+      const notice = quotaNotice(controller);
+      if (notice) setError(notice);
     }).catch((reason: unknown) => {
       if (run.current !== id || isAbortError(reason)) return;
       setError(failureText(controller, reason, text.errors.scanStopped));
@@ -442,6 +444,8 @@ function Shell({ controller }: { controller: AppController }) {
       setMoveReview(review);
       setMoveFilter("ask");
       setScreen("move-review");
+      const notice = quotaNotice(controller);
+      if (notice) setError(notice);
     }).catch((reason: unknown) => {
       if (run.current !== id || isAbortError(reason)) return;
       setError(failureText(controller, reason, text.errors.scanStopped));
@@ -461,6 +465,8 @@ function Shell({ controller }: { controller: AppController }) {
       setCompareReview(review);
       setCompareFilter("ask");
       setScreen("compare-review");
+      const notice = quotaNotice(controller);
+      if (notice) setError(notice);
     }).catch((reason: unknown) => {
       if (run.current !== id || isAbortError(reason)) return;
       setError(failureText(controller, reason, text.errors.scanStopped));
@@ -734,47 +740,45 @@ function Shell({ controller }: { controller: AppController }) {
         {tool === "sort" ? (
           <PlaylistPicker
             frame
-            blocked={quotaReached}
             brand={controller.brand}
             playlists={playlists}
             value={sourceId}
             onChange={setSourceId}
-            disabled={quotaReached}
           >
             <div className="source-heading">
               <div className="copy-block">
                 <Typography variant="h5" component="h2">{text.playlists.sourceLabel}</Typography>
                 <Typography variant="body2" color="text.secondary">{text.playlists.sourceHint}</Typography>
               </div>
-              <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} disabled={quotaReached} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
+              <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
             </div>
           </PlaylistPicker>
         ) : null}
         {tool === "compare" ? (
-          <Card className={quotaReached ? "is-blocked" : undefined}>
+          <Card>
             <CardContent>
-            <fieldset className="source-block" disabled={quotaReached}>
+            <fieldset className="source-block">
               <div className="source-heading">
                 <div className="copy-block">
                   <Typography variant="h5" component="h2">{text.compare.title}</Typography>
                   <Typography variant="body2" color="text.secondary">{text.compare.hint}</Typography>
                 </div>
-                <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} disabled={quotaReached} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
+                <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
               </div>
             </fieldset>
             </CardContent>
           </Card>
         ) : null}
         {tool === "move" ? (
-          <Card className={quotaReached ? "is-blocked" : undefined}>
+          <Card>
             <CardContent>
-            <fieldset className="source-block" disabled={quotaReached}>
+            <fieldset className="source-block">
               <div className="source-heading">
                 <div className="copy-block">
                   <Typography variant="h5" component="h2">{text.move.title}</Typography>
                   <Typography variant="body2" color="text.secondary">{text.move.hint}</Typography>
                 </div>
-                <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} disabled={quotaReached} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
+                <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
               </div>
             </fieldset>
             </CardContent>
@@ -975,17 +979,17 @@ function Shell({ controller }: { controller: AppController }) {
                 )
               ) : null}
               {tool === "sort" && plan ? (
-                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumePlan} disabled={quotaReached && !unfinishedParts(result?.parts, result?.failed.length ?? 0)} onClick={() => setScreen(unfinishedParts(result?.parts, result?.failed.length ?? 0) && result?.stopped ? "result" : "plan")}>
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumePlan} onClick={() => setScreen(unfinishedParts(result?.parts, result?.failed.length ?? 0) && result?.stopped ? "result" : "plan")}>
                   <span className="nav-label">{text.actions.resumePlan}</span>
                 </Button>
               ) : null}
               {tool === "compare" && compareReview ? (
-                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumeCompare} disabled={quotaReached && !unfinishedParts(compareResult?.parts, compareResult?.failed.length ?? 0)} onClick={() => setScreen(unfinishedParts(compareResult?.parts, compareResult?.failed.length ?? 0) && compareResult?.stopped ? "compare-result" : "compare-review")}>
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumeCompare} onClick={() => setScreen(unfinishedParts(compareResult?.parts, compareResult?.failed.length ?? 0) && compareResult?.stopped ? "compare-result" : "compare-review")}>
                   <span className="nav-label">{text.actions.resumeCompare}</span>
                 </Button>
               ) : null}
               {tool === "move" && moveReview ? (
-                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumeMove} disabled={quotaReached && !unfinishedParts(moveResult?.parts, moveResult?.failed.length ?? 0)} onClick={() => setScreen(unfinishedParts(moveResult?.parts, moveResult?.failed.length ?? 0) && moveResult?.stopped ? "move-result" : "move-review")}>
+                <Button className="nav-compact" variant="outlined" size="large" startIcon={<SymbolIcon name="assignment_return" />} aria-label={text.actions.resumeMove} onClick={() => setScreen(unfinishedParts(moveResult?.parts, moveResult?.failed.length ?? 0) && moveResult?.stopped ? "move-result" : "move-review")}>
                   <span className="nav-label">{text.actions.resumeMove}</span>
                 </Button>
               ) : null}
@@ -995,7 +999,7 @@ function Shell({ controller }: { controller: AppController }) {
                   variant="contained"
                   size="large"
                   startIcon={tool === "sort" ? <SymbolIcon name="sort" /> : tool === "move" ? <SymbolIcon name="arrow_forward" /> : <SymbolIcon name="compare_arrows" />}
-                  disabled={quotaReached || Boolean(progress) || (tool === "sort" && !sourceId)}
+                  disabled={Boolean(progress) || (tool === "sort" && !sourceId)}
                   onClick={tool === "sort" ? startScan : tool === "move" ? startMove : startCompare}
                 >
                   {tool === "sort" ? text.actions.scan : tool === "move" ? text.actions.move : text.actions.compare}
@@ -1035,7 +1039,7 @@ function Shell({ controller }: { controller: AppController }) {
                 variant="contained"
                 size="large"
                 startIcon={<SymbolIcon name="check" />}
-                disabled={Boolean(progress) || plan.rows.some((row) => row.state !== "skipped" && row.tags.length === 0) || confirmCount(plan) === 0}
+                disabled={quotaReached || Boolean(progress) || plan.rows.some((row) => row.state !== "skipped" && row.tags.length === 0) || confirmCount(plan) === 0}
                 onClick={() => void confirmPlan()}
               >
                 {text.plan.update(confirmCount(plan))}
@@ -1062,7 +1066,7 @@ function Shell({ controller }: { controller: AppController }) {
                 variant="contained"
                 size="large"
                 startIcon={<SymbolIcon name="check" />}
-                disabled={Boolean(progress) || compareReview.groups.every((group) => {
+                disabled={quotaReached || Boolean(progress) || compareReview.groups.every((group) => {
                   const choice = compareReview.choices[group.artistId];
                   return !choice || choice === "skip";
                 })}
@@ -1124,7 +1128,7 @@ function Shell({ controller }: { controller: AppController }) {
                 variant="contained"
                 size="large"
                 startIcon={<SymbolIcon name="check" />}
-                disabled={Boolean(progress) || moveReview.groups.every((group) => {
+                disabled={quotaReached || Boolean(progress) || moveReview.groups.every((group) => {
                   const choice = moveReview.choices[group.artistId];
                   return !choice || choice === "skip";
                 })}

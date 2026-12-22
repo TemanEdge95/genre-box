@@ -11,6 +11,7 @@ import { scanPlaylist, type ScanContext } from "./scan";
 import { readExcludedTags } from "../compare/excluded";
 import { COMPARE_KEY, DRAFT_KEY, EXCLUDED_KEY, LEGACY_EXCLUDED_KEY, LIGHT_LOADS_KEY, MOVE_KEY, PLAYLIST_CACHE_KEY, PLAYLIST_ITEMS_KEY } from "../preferences/keys";
 import { cachedLibrary, itemsByPlaylist } from "./cached-library";
+import { savedLibrary } from "./saved-library";
 import { dropChangedPlaylistItems, forgetPlaylistItems, readPlaylistCache, writePlaylistCache } from "./playlist-cache";
 import { readSavedWork, writeSavedWork, type SetupSection } from "../preferences/work";
 import { text } from "../text";
@@ -148,9 +149,15 @@ export function createController(input: {
 }): AppController {
   const { library, genres, memory, tutorialStorage } = input;
   const reads = cachedLibrary(library, tutorialStorage, () => lightLoads());
+  const saved = savedLibrary(library, tutorialStorage);
 
   function lightLoads(): boolean {
     return tutorialStorage.getItem(LIGHT_LOADS_KEY) !== "0";
+  }
+
+  /** While the quota is remembered, jobs read only the copy saved on this device. */
+  function jobLibrary() {
+    return quotaRetryAt() ? saved : lightLoads() ? reads : library;
   }
 
   function begin(onProgress?: (message: string) => void) {
@@ -541,7 +548,7 @@ export function createController(input: {
     async scan(sourcePlaylistId, onProgress) {
       begin(onProgress);
       const context: ScanContext = await guarded(() => scanPlaylist({
-        provider: lightLoads() ? reads : library,
+        provider: jobLibrary(),
         genres,
         memory,
         sourcePlaylistId,
@@ -549,7 +556,7 @@ export function createController(input: {
         onProgress,
         signal: input.activity?.signal,
         excluded: readExcludedTags(tutorialStorage),
-      }), true);
+      }), !quotaRetryAt());
       writePlaylistCache(tutorialStorage, context.playlists);
       draft = {
         plan: context.plan,
@@ -697,26 +704,28 @@ export function createController(input: {
     },
     async compare(excluded, onProgress) {
       begin(onProgress);
-      let listed = readPlaylistCache(tutorialStorage);
+      const savedOnly = Boolean(quotaRetryAt());
+      const provider = jobLibrary();
+      let listed = savedOnly ? null : readPlaylistCache(tutorialStorage);
       if (!listed) {
-        listed = quotaBlockedAt() ? [] : await guarded(() => (lightLoads() ? reads : library).listPlaylists(), true);
-        if (listed.length > 0) writePlaylistCache(tutorialStorage, listed);
+        listed = await guarded(() => provider.listPlaylists(), !savedOnly);
+        if (!savedOnly && listed.length > 0) writePlaylistCache(tutorialStorage, listed);
       }
       const included = playlistsToCompare(listed, library.tagging.tagsOf, excluded);
-      const knownItems = lightLoads()
+      const knownItems = savedOnly || lightLoads()
         ? new Map([...itemsByPlaylist(tutorialStorage, included), ...compareItems])
         : compareItems;
-      const knownPlaylists = lightLoads()
+      const knownPlaylists = savedOnly || lightLoads()
         ? (readPlaylistCache(tutorialStorage) ?? compareDraft?.playlists ?? [])
         : (compareDraft?.playlists ?? []);
       const read = await guarded(() => readCompared({
-        provider: lightLoads() ? reads : library,
+        provider,
         playlists: included,
         knownPlaylists,
         knownItems,
         onProgress,
         signal: input.activity?.signal,
-      }), true);
+      }), !savedOnly);
       compareItems = read.itemsByPlaylist;
       const creates = compareDraft?.creates ?? [];
       const next: CompareDraft = {
@@ -864,27 +873,29 @@ export function createController(input: {
     },
     async move(excluded, onProgress) {
       begin(onProgress);
-      let listed = readPlaylistCache(tutorialStorage);
+      const savedOnly = Boolean(quotaRetryAt());
+      const provider = jobLibrary();
+      let listed = savedOnly ? null : readPlaylistCache(tutorialStorage);
       if (!listed) {
-        listed = quotaBlockedAt() ? [] : await guarded(() => (lightLoads() ? reads : library).listPlaylists(), true);
-        if (listed.length > 0) writePlaylistCache(tutorialStorage, listed);
+        listed = await guarded(() => provider.listPlaylists(), !savedOnly);
+        if (!savedOnly && listed.length > 0) writePlaylistCache(tutorialStorage, listed);
       }
       const included = playlistsToCompare(listed, library.tagging.tagsOf, excluded);
-      const knownItems = lightLoads()
+      const knownItems = savedOnly || lightLoads()
         ? new Map([...itemsByPlaylist(tutorialStorage, included), ...moveItems])
         : moveItems;
-      const knownPlaylists = lightLoads()
+      const knownPlaylists = savedOnly || lightLoads()
         ? (readPlaylistCache(tutorialStorage) ?? moveDraft?.playlists ?? [])
         : (moveDraft?.playlists ?? []);
       const read = await guarded(() => readCompared({
-        provider: lightLoads() ? reads : library,
+        provider,
         playlists: included,
         knownPlaylists,
         knownItems,
         onProgress,
         signal: input.activity?.signal,
         groupsFrom: (playlists, items) => findMoveArtists(playlists, items, library.tagging.tagsOf),
-      }), true);
+      }), !savedOnly);
       moveItems = read.itemsByPlaylist;
       const creates = moveDraft?.creates ?? [];
       const destinations = moveDestinations(read.playlists, library.tagging.tagsOf);

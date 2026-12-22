@@ -125,6 +125,8 @@ export const en = {
     openIn: (name: string) => `Open ${name}`,
     quotaExceeded:
       "This app has used up the library request limit. Waiting a few seconds will not help; a reset can take hours. Try again later.",
+    savedCopyIncomplete:
+      "The saved copy of the playlists is incomplete, so this job cannot finish until the library request limit resets.",
     /** The part of a playlist where this library keeps genres, as a noun for the help text. */
     tagPlace: "description",
     /** The collection of tracks the person has saved, shown as a playlist. */

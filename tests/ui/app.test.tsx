@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { testBrand } from "../support/brand";
 import { App } from "../../src/ui/App";
 import type { AppController } from "../../src/app/controller";
+import { SavedCopyIncompleteError } from "../../src/app/saved-library";
 import { LibraryQuotaError } from "../../src/library/types";
 
 const controller = {
@@ -575,15 +576,39 @@ describe("App", () => {
     const view = within(render(<App controller={signedIn} storageAvailable />).container);
     expect((await view.findByRole("alert")).textContent).toContain("come back after");
     expect(view.getByRole("option", { name: /Kept/ })).toBeTruthy();
-    expect((view.getByLabelText("Search playlists") as HTMLInputElement).disabled).toBe(true);
-    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((view.getByLabelText("Search playlists") as HTMLInputElement).disabled).toBe(false);
+    fireEvent.click(view.getByRole("option", { name: /Kept/ }));
+    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((view.getByRole("button", { name: "How it works" }) as HTMLButtonElement).disabled).toBe(false);
     expect((view.getByRole("button", { name: "Reload playlists" }) as HTMLButtonElement).disabled).toBe(true);
     expect((view.getByRole("button", { name: "Reload genres" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(view.getByRole("group", { name: "Tools" })).getByRole("button", { name: "Compare" }));
-    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Compare" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Compare" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(within(view.getByRole("group", { name: "Tools" })).getByRole("button", { name: "Move" }));
+    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Move" }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(within(view.getByRole("group", { name: "Tools" })).getByRole("button", { name: "Data" }));
     expect((view.getByLabelText("Genre name") as HTMLInputElement).disabled).toBe(false);
     expect((view.getByRole("button", { name: "Add", exact: true }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says the saved copy is incomplete when a quota-time scan cannot read it", async () => {
+    const signedIn = {
+      ...controller,
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+      quotaRetryAt: () => ({ at: Date.now() + 24 * 60 * 60 * 1000, exact: false as const }),
+      async listPlaylists() {
+        return [{ id: "p", name: "Kept", description: "", trackCount: 1, canAddTracks: true }];
+      },
+      async scan() {
+        throw new SavedCopyIncompleteError();
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={signedIn} storageAvailable />).container);
+    fireEvent.click(await view.findByRole("option", { name: /Kept/ }));
+    fireEvent.click(within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }));
+    expect((await view.findByRole("alert")).textContent).toContain("saved copy of the playlists is incomplete");
   });
 
   it("shows the return time when a scan hits the quota", async () => {
@@ -607,7 +632,8 @@ describe("App", () => {
     fireEvent.click(await view.findByRole("option", { name: /Kept/ }));
     fireEvent.click(within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }));
     expect((await view.findByRole("alert")).textContent).toContain("come back after");
-    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(view.getByRole("option", { name: /Kept/ }));
+    expect((within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Sort" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("keeps Sort and Compare on the chooser and swaps the main button", async () => {
@@ -1019,6 +1045,41 @@ describe("App", () => {
     fireEvent.click(resume);
     expect(await view.findByRole("heading", { name: "Result" })).toBeTruthy();
     expect(view.getByRole("button", { name: "Continue" })).toHaveProperty("disabled", true);
+  });
+
+  it("lets an unfinished sort plan open during a quota stop, and keeps Update disabled", async () => {
+    const signedIn = {
+      ...controller,
+      quotaRetryAt: () => ({ at: Date.now() + 60_000, exact: false as const }),
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+      async listPlaylists() {
+        return [{ id: "p", name: "Kept", description: "", trackCount: 1, canAddTracks: true }];
+      },
+      async loadDraft() {
+        return {
+          sourcePlaylistId: "p",
+          creates: [],
+          rows: [
+            {
+              key: "t1",
+              item: { id: "t1", name: "Song", kind: "track" as const, artists: [{ id: "a", name: "Artist" }] },
+              state: "ready" as const,
+              tags: ["#post_punk"],
+              suggestions: [],
+              destinations: [{ kind: "existing" as const, playlistId: "dest", name: "Dest", alreadyPresent: false }],
+            },
+          ],
+        };
+      },
+    } satisfies AppController;
+    const view = within(render(<App controller={signedIn} storageAvailable />).container);
+    const resume = await view.findByRole("button", { name: "Resume sort" });
+    expect(resume).toHaveProperty("disabled", false);
+    fireEvent.click(resume);
+    expect(await view.findByRole("button", { name: /Ready/ })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Update 1 playlist" })).toHaveProperty("disabled", true);
   });
 
   it("shows the empty playlist view outside the source card", async () => {
