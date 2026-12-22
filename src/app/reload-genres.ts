@@ -56,24 +56,28 @@ export async function reloadGenres(input: {
     }
     if (!names.includes(artist.name)) names.push(artist.name);
   }
-  if (input.genres.isConfigured()) {
-    for (const [index, name] of names.entries()) {
-      throwIfAborted(input.signal);
-      report(text.progress.lookingUpGenres(index + 1, names.length, name));
-      try {
-        byName.set(name, { tags: await input.genres.getArtistTags(name), failed: false });
-      } catch (error) {
-        if (isAbortError(error)) throw error;
-        byName.set(name, { tags: [], failed: true });
-        lookupFailed += 1;
-      }
-    }
-  }
   const now = input.now ?? new Date().toISOString();
+  let lookedUpCount = 0;
   for (const [artistId, artist] of artists) {
+    throwIfAborted(input.signal);
     const previous = await input.memory.getArtistSource(input.provider.id, artistId);
-    const lookedUp = byName.get(artist.name);
-    const sourceTags = lookedUp && !lookedUp.failed ? lookedUp.tags : (previous?.sourceTags ?? []);
+    let sourceTags = previous?.sourceTags ?? [];
+    const needsLookup = names.includes(artist.name);
+    if (needsLookup && input.genres.isConfigured()) {
+      if (!byName.has(artist.name)) {
+        lookedUpCount += 1;
+        report(text.progress.lookingUpGenres(lookedUpCount, names.length, artist.name));
+        try {
+          byName.set(artist.name, { tags: await input.genres.getArtistTags(artist.name), failed: false });
+        } catch (error) {
+          if (isAbortError(error)) throw error;
+          byName.set(artist.name, { tags: [], failed: true });
+          lookupFailed += 1;
+        }
+      }
+      const lookedUp = byName.get(artist.name);
+      if (lookedUp && !lookedUp.failed) sourceTags = lookedUp.tags;
+    }
     const record: ArtistSourceRecord = {
       providerId: input.provider.id,
       artistId,

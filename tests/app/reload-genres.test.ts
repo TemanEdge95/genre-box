@@ -176,6 +176,74 @@ describe("reloadGenres", () => {
       updatedAt: "after",
     });
   });
+
+  it("writes each artist as soon as that artist is looked up", async () => {
+    const saved = memory();
+    let clashSavedBeforeMiles = false;
+    const genres: GenreSource = {
+      id: "g",
+      label: "G",
+      isConfigured: () => true,
+      async getArtistTags(name) {
+        if (name === "Miles Davis") {
+          clashSavedBeforeMiles = saved.sources.get("clash")?.sourceTags[0]?.tag === "#punk";
+        }
+        return name === "The Clash" ? [{ tag: "#punk", weight: 1 }] : [];
+      },
+    };
+    const provider = {
+      id: "library",
+      tagging: testTagging,
+      getItems: async (id: string) => id === "punk"
+        ? [song("old", "clash", "The Clash")]
+        : [song("jazz", "miles", "Miles Davis")],
+    } as unknown as LibraryProvider;
+    await reloadGenres({
+      provider,
+      genres,
+      memory: saved.store,
+      playlists: [playlist("punk", "#punk_rock"), playlist("jazz", "#jazz")],
+      now: "t",
+    });
+    expect(clashSavedBeforeMiles).toBe(true);
+    expect(saved.sources.get("miles")?.playlistTags).toEqual(["#jazz"]);
+  });
+
+  it("keeps artists already written when reload is stopped", async () => {
+    const saved = memory();
+    const stop = new AbortController();
+    const genres: GenreSource = {
+      id: "g",
+      label: "G",
+      isConfigured: () => true,
+      async getArtistTags(name) {
+        if (name === "Miles Davis") {
+          stop.abort();
+          const error = new Error("Stopped.");
+          error.name = "AbortError";
+          throw error;
+        }
+        return [{ tag: "#punk", weight: 1 }];
+      },
+    };
+    const provider = {
+      id: "library",
+      tagging: testTagging,
+      getItems: async (id: string) => id === "punk"
+        ? [song("old", "clash", "The Clash")]
+        : [song("jazz", "miles", "Miles Davis")],
+    } as unknown as LibraryProvider;
+    await expect(reloadGenres({
+      provider,
+      genres,
+      memory: saved.store,
+      playlists: [playlist("punk", "#punk_rock"), playlist("jazz", "#jazz")],
+      signal: stop.signal,
+      now: "t",
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(saved.sources.get("clash")?.sourceTags).toEqual([{ tag: "#punk", weight: 1 }]);
+    expect(saved.sources.get("miles")).toBeUndefined();
+  });
 });
 
 describe("scanPlaylist with saved genres", () => {
