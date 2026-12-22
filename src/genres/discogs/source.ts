@@ -1,6 +1,7 @@
 import { text } from "../../text";
 import { names as trademarks } from "../../text/names";
 import { normalizeTag, type Tag } from "../../tags/normalize";
+import { createPace } from "../pace";
 import { GenreLookupError, type GenreSetup, type GenreSource, type GenreSuggestion } from "../types";
 
 const TOKEN_STORAGE = "genre-box.discogs.token";
@@ -30,6 +31,7 @@ function isBy(artistName: string, title: unknown): boolean {
 export function createDiscogsSource(deps: {
   fetch: typeof fetch;
   sleep: (ms: number) => Promise<void>;
+  now?: () => number;
   storage: Storage;
   /**
    * The key and secret of this app's own Discogs application. With them the source works without the
@@ -37,6 +39,7 @@ export function createDiscogsSource(deps: {
    */
   defaultCredentials?: { key: string; secret: string };
 }): GenreSource & GenreSetup {
+  const pace = createPace(SPACING_MS, deps);
   const readToken = () => (deps.storage.getItem(TOKEN_STORAGE) ?? "").trim();
   const builtIn = deps.defaultCredentials?.key && deps.defaultCredentials.secret ? deps.defaultCredentials : null;
   /** The Authorization header to send, or null when there is neither a token nor a built-in key. */
@@ -52,7 +55,11 @@ export function createDiscogsSource(deps: {
     url.searchParams.set("type", "master");
     url.searchParams.set("per_page", "50");
     for (let attempt = 0; ; attempt++) {
-      await deps.sleep(attempt === 0 ? SPACING_MS : (RETRY_WAITS[attempt - 1] ?? 24) * 1000);
+      if (attempt === 0) await pace.beforeRequest();
+      else {
+        await deps.sleep((RETRY_WAITS[attempt - 1] ?? 24) * 1000);
+        pace.markStarted();
+      }
       let busy = false;
       try {
         const response = await deps.fetch(url.toString(), {

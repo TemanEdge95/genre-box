@@ -36,14 +36,35 @@ describe("createWikidataSource", () => {
       wbgetentities: () => labels({ Q10: "post-punk", Q11: "electronic music" }),
     });
     const sleeps: number[] = [];
-    const source = createWikidataSource({ fetch: fetchMock, sleep: async (ms) => void sleeps.push(ms) });
+    const source = createWikidataSource({ fetch: fetchMock, sleep: async (ms) => void sleeps.push(ms), now: () => 0 });
     expect(source.isConfigured()).toBe(true);
     expect(await source.getArtistTags("Joy Division")).toEqual([
       { tag: "#post_punk", weight: 1 },
       { tag: "#electronic", weight: 1 },
     ]);
-    expect(sleeps.length).toBe(3);
-    expect(sleeps.every((ms) => ms >= 1000)).toBe(true);
+    expect(sleeps).toEqual([1000, 1000]);
+  });
+
+  it("sends the first request at once and waits only the rest of the Wikidata gap before the next", async () => {
+    let now = 0;
+    const sleeps: number[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      now += 250;
+      const action = new URL(String(input)).searchParams.get("action");
+      if (action === "wbsearchentities") return search(hit("Q1", "Joy Division", "British post-punk band"));
+      if (action === "wbgetclaims") return claims("Q10");
+      return labels({ Q10: "post-punk" });
+    });
+    const source = createWikidataSource({
+      fetch: fetchMock,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        now += ms;
+      },
+      now: () => now,
+    });
+    expect(await source.getArtistTags("Joy Division")).toEqual([{ tag: "#post_punk", weight: 1 }]);
+    expect(sleeps).toEqual([750, 750]);
     const asked = String(fetchMock.mock.calls[0]?.[0]);
     expect(asked).toContain("origin=*");
     expect(fetchMock.mock.calls[0]?.[1]).toBeUndefined();
@@ -131,7 +152,7 @@ describe("createWikidataSource", () => {
       sleep: async (ms) => void sleeps.push(ms),
     });
     expect(await source.getArtistTags("Anyone")).toEqual([]);
-    expect(sleeps).toEqual([1000, 45000]);
+    expect(sleeps).toEqual([45000]);
 
     const blocked = createWikidataSource({
       fetch: vi.fn(async () => new Response("slow down", { status: 429 })),

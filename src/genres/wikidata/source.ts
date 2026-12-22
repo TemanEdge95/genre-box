@@ -1,6 +1,7 @@
 import { normalizeTag, type Tag } from "../../tags/normalize";
 import { text } from "../../text";
 import { names } from "../../text/names";
+import { createPace } from "../pace";
 import { GenreLookupError, type GenreSource, type GenreSuggestion } from "../types";
 
 const API = "https://www.wikidata.org/w/api.php";
@@ -54,7 +55,9 @@ function record(value: unknown): Record<string, unknown> {
 export function createWikidataSource(deps: {
   fetch: typeof fetch;
   sleep: (ms: number) => Promise<void>;
+  now?: () => number;
 }): GenreSource {
+  const pace = createPace(SPACING_MS, deps);
   /** A genre keeps its name for good, so it is asked for once. */
   const genreNames = new Map<string, string | null>();
 
@@ -62,7 +65,11 @@ export function createWikidataSource(deps: {
     const url = new URL(API);
     for (const [key, value] of Object.entries({ ...params, format: "json", origin: "*" })) url.searchParams.set(key, value);
     for (let attempt = 0; ; attempt++) {
-      await deps.sleep(attempt === 0 ? SPACING_MS : (RETRY_WAITS[attempt - 1] ?? 90) * 1000);
+      if (attempt === 0) await pace.beforeRequest();
+      else {
+        await deps.sleep((RETRY_WAITS[attempt - 1] ?? 90) * 1000);
+        pace.markStarted();
+      }
       let busy = false;
       try {
         const response = await deps.fetch(url.toString());

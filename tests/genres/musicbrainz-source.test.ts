@@ -18,10 +18,34 @@ describe("createMusicBrainzSource", () => {
       sleep: async (ms) => {
         sleeps.push(ms);
       },
+      now: () => 0,
     });
     expect(source.isConfigured()).toBe(true);
     expect(await source.getArtistTags("Artist")).toEqual([{ tag: "#post_punk", weight: 3 }]);
-    expect(sleeps).toEqual([1000, 1000]);
+    expect(sleeps).toEqual([1000]);
+  });
+
+  it("sends the first request at once and waits only the rest of the MusicBrainz gap before the next", async () => {
+    let now = 0;
+    const sleeps: number[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      now += 300;
+      const url = String(input);
+      if (url.includes("/ws/2/artist?")) {
+        return Response.json({ artists: [{ id: "mbid", score: 100, name: "Artist" }] });
+      }
+      return Response.json({ genres: [{ name: "post-punk", count: 3 }] });
+    });
+    const source = createMusicBrainzSource({
+      fetch: fetchMock,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        now += ms;
+      },
+      now: () => now,
+    });
+    await source.getArtistTags("Artist");
+    expect(sleeps).toEqual([700]);
     expect(String(fetchMock.mock.calls[1]?.[0])).toContain("/artist/mbid?inc=genres");
   });
 
@@ -47,9 +71,10 @@ describe("createMusicBrainzSource", () => {
       sleep: async (ms) => {
         sleeps.push(ms);
       },
+      now: () => 0,
     });
     expect(await source.getArtistTags("Artist")).toEqual([{ tag: "#punk", weight: 1 }]);
-    expect(sleeps).toEqual([1000, 2000, 4000, 1000]);
+    expect(sleeps).toEqual([2000, 4000, 1000]);
   });
 
   it("says so, instead of returning nothing, when the source stays busy or unreachable", async () => {

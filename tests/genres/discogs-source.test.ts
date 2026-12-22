@@ -111,7 +111,27 @@ describe("createDiscogsSource", () => {
     expect(url.searchParams.get("artist")).toBe("Joy Division");
     expect(url.searchParams.get("type")).toBe("master");
     expect((fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>).Authorization).toBe("Discogs token=tok");
-    expect(sleeps).toEqual([1100]);
+    expect(sleeps).toEqual([]);
+  });
+
+  it("sends the first request at once and waits only the rest of the Discogs gap before the next", async () => {
+    let now = 0;
+    const sleeps: number[] = [];
+    const source = createDiscogsSource({
+      fetch: vi.fn(async () => {
+        now += 400;
+        return answer([master("A - B", ["Punk"]), master("A - C", ["Punk"])]);
+      }),
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        now += ms;
+      },
+      now: () => now,
+      storage: storage(withToken),
+    });
+    await source.getArtistTags("A");
+    await source.getArtistTags("A");
+    expect(sleeps).toEqual([700]);
   });
 
   it("drops a style that is a tiny share of many releases", async () => {
@@ -192,6 +212,6 @@ describe("createDiscogsSource", () => {
       storage: storage(withToken),
     });
     expect(await source.getArtistTags("A")).toEqual([{ tag: "#punk", weight: 2 }]);
-    expect(sleeps).toEqual([1100, 6000]);
+    expect(sleeps).toEqual([6000]);
   });
 });

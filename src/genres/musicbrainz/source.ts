@@ -1,5 +1,6 @@
 import { text } from "../../text";
 import { names } from "../../text/names";
+import { createPace } from "../pace";
 import { GenreLookupError, type GenreSource } from "../types";
 import { mapGenres } from "./map";
 
@@ -12,10 +13,16 @@ const BUSY = new Set([429, 502, 503, 504]);
 export function createMusicBrainzSource(deps: {
   fetch: typeof fetch;
   sleep: (ms: number) => Promise<void>;
+  now?: () => number;
 }): GenreSource {
+  const pace = createPace(1000, deps);
   async function call(url: string): Promise<unknown> {
     for (let attempt = 0; ; attempt++) {
-      await deps.sleep(attempt === 0 ? 1000 : (RETRY_WAITS[attempt - 1] ?? 8) * 1000);
+      if (attempt === 0) await pace.beforeRequest();
+      else {
+        await deps.sleep((RETRY_WAITS[attempt - 1] ?? 8) * 1000);
+        pace.markStarted();
+      }
       let busy = false;
       try {
         const response = await deps.fetch(url, {
