@@ -355,12 +355,18 @@ export function createController(input: {
   async function rememberComparePlaylistTags(current: CompareDraft, result: CompareResult) {
     const byId = new Map(current.playlists.map((playlist) => [playlist.id, playlist]));
     const tagsOf = library.tagging.tagsOf;
-    const excluded = new Set(current.excluded);
+    const excluded = new Set(readExcludedTags(tutorialStorage));
+    const blocked = new Set(
+      current.playlists
+        .filter((playlist) => tagsOf(playlist).some((tag) => excluded.has(tag)))
+        .map((playlist) => playlist.id),
+    );
     const now = new Date().toISOString();
     for (const group of current.groups) {
       const keep = current.choices[group.artistId];
-      if (!keep || keep === "skip") continue;
+      if (!keep || keep === "skip" || blocked.has(keep)) continue;
       const created = (current.creates ?? []).find((entry) => entry.key === keep);
+      if (created?.tags.some((tag) => excluded.has(tag))) continue;
       const known = new Set(group.sides.map((side) => side.playlistId));
       const destinationId = created ? result.added.find((move) => !known.has(move.playlistId))?.playlistId : keep;
       const moves = movesFor(group, destinationId ?? keep);
@@ -409,6 +415,29 @@ export function createController(input: {
         updatedAt: now,
       });
     }
+  }
+
+  function writesWithoutExcluded(current: CompareDraft) {
+    const banned = new Set(readExcludedTags(tutorialStorage));
+    const blocked = new Set(
+      current.playlists
+        .filter((playlist) => library.tagging.tagsOf(playlist).some((tag) => banned.has(tag)))
+        .map((playlist) => playlist.id),
+    );
+    const creates = (current.creates ?? []).filter((create) => !create.tags.some((tag) => banned.has(tag)));
+    const allowedCreates = new Set(creates.map((create) => create.key));
+    const plannedCreates = new Set((current.creates ?? []).map((create) => create.key));
+    const groups = current.groups.map((group) => ({
+      ...group,
+      sides: group.sides.filter((side) => !blocked.has(side.playlistId)),
+    }));
+    const choices = new Map<string, string>();
+    for (const [artistId, choice] of Object.entries(current.choices)) {
+      if (choice === "skip" || blocked.has(choice)) continue;
+      if (plannedCreates.has(choice) && !allowedCreates.has(choice)) continue;
+      choices.set(artistId, choice);
+    }
+    return { groups, choices, creates, blocked };
   }
 
   function rebuild(current: Draft, entries: ReturnType<typeof decisionsFromPlan>, createNames: Map<string, string>) {
@@ -645,6 +674,7 @@ export function createController(input: {
     async confirm(onProgress) {
       begin(onProgress);
       if (!draft) throw new Error(text.errors.noPlanToConfirm);
+      rebuild(draft, decisionsFromPlan(draft.plan), new Map(draft.plan.creates.map((create) => [create.key, create.name])));
       const outcome = await confirmAndApply({
         provider: lightLoads() ? reads : library,
         plan: draft.plan,
@@ -669,6 +699,7 @@ export function createController(input: {
     async retry(onProgress) {
       begin(onProgress);
       if (!draft?.result) throw new Error(text.errors.nothingToRetry);
+      rebuild(draft, decisionsFromPlan(draft.plan), new Map(draft.plan.creates.map((create) => [create.key, create.name])));
       const result = draft.result.parts
         ? await continuePlan({
           provider: library,
@@ -684,7 +715,13 @@ export function createController(input: {
         : await retryFailed({
           provider: library,
           plan: draft.plan,
-          failed: draft.result.failed,
+          failed: draft.result.failed.filter((failure) => {
+            if (!failure.playlistId) return true;
+            const playlist = draft!.playlists.find((entry) => entry.id === failure.playlistId);
+            if (!playlist) return true;
+            const banned = new Set(readExcludedTags(tutorialStorage));
+            return !library.tagging.tagsOf(playlist).some((tag) => banned.has(tag));
+          }),
           onProgress,
           signal: input.activity?.signal,
         });
@@ -824,11 +861,12 @@ export function createController(input: {
     async confirmCompare(onProgress) {
       begin(onProgress);
       if (!compareDraft) throw new Error(text.errors.noCompareToUpdate);
+      const writes = writesWithoutExcluded(compareDraft);
       const outcome = await confirmCompare({
         provider: lightLoads() ? reads : library,
-        groups: compareDraft.groups,
-        choices: new Map(Object.entries(compareDraft.choices).filter((entry): entry is [string, string] => entry[1] !== "skip")),
-        creates: compareDraft.creates ?? [],
+        groups: writes.groups,
+        choices: writes.choices,
+        creates: writes.creates,
         onProgress,
         signal: input.activity?.signal,
         onResult: (result) => {
@@ -846,13 +884,13 @@ export function createController(input: {
     async retryCompare(onProgress) {
       begin(onProgress);
       if (!compareDraft?.result) throw new Error(text.errors.nothingToRetry);
-      const choices = new Map(Object.entries(compareDraft.choices).filter((entry): entry is [string, string] => entry[1] !== "skip"));
+      const writes = writesWithoutExcluded(compareDraft);
       const result = compareDraft.result.parts
         ? await continueCompare({
           provider: library,
-          groups: compareDraft.groups,
-          choices,
-          creates: compareDraft.creates ?? [],
+          groups: writes.groups,
+          choices: writes.choices,
+          creates: writes.creates,
           result: compareDraft.result,
           onProgress,
           signal: input.activity?.signal,
@@ -863,7 +901,7 @@ export function createController(input: {
         })
         : await retryCompare({
           provider: library,
-          failed: compareDraft.result.failed,
+          failed: compareDraft.result.failed.filter((failure) => !writes.blocked.has(failure.playlistId)),
           onProgress,
           signal: input.activity?.signal,
         });
@@ -995,11 +1033,12 @@ export function createController(input: {
     async confirmMove(onProgress) {
       begin(onProgress);
       if (!moveDraft) throw new Error(text.errors.noMoveToUpdate);
+      const writes = writesWithoutExcluded(moveDraft);
       const outcome = await confirmCompare({
         provider: lightLoads() ? reads : library,
-        groups: moveDraft.groups,
-        choices: new Map(Object.entries(moveDraft.choices).filter((entry): entry is [string, string] => entry[1] !== "skip")),
-        creates: moveDraft.creates ?? [],
+        groups: writes.groups,
+        choices: writes.choices,
+        creates: writes.creates,
         onProgress,
         signal: input.activity?.signal,
         onResult: (result) => {
@@ -1017,13 +1056,13 @@ export function createController(input: {
     async retryMove(onProgress) {
       begin(onProgress);
       if (!moveDraft?.result) throw new Error(text.errors.nothingToRetry);
-      const choices = new Map(Object.entries(moveDraft.choices).filter((entry): entry is [string, string] => entry[1] !== "skip"));
+      const writes = writesWithoutExcluded(moveDraft);
       const result = moveDraft.result.parts
         ? await continueCompare({
           provider: library,
-          groups: moveDraft.groups,
-          choices,
-          creates: moveDraft.creates ?? [],
+          groups: writes.groups,
+          choices: writes.choices,
+          creates: writes.creates,
           result: moveDraft.result,
           onProgress,
           signal: input.activity?.signal,
@@ -1034,7 +1073,7 @@ export function createController(input: {
         })
         : await retryCompare({
           provider: library,
-          failed: moveDraft.result.failed,
+          failed: moveDraft.result.failed.filter((failure) => !writes.blocked.has(failure.playlistId)),
           onProgress,
           signal: input.activity?.signal,
         });
