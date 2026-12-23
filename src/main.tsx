@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { abortError } from "./app/abort";
 import { appHomePath, appRedirectUri, localSignInReturn } from "./app/basePath";
 import { createController } from "./app/controller";
+import { openPersistentStorage } from "./app/persistent-storage";
 import { combineGenreSources, firstGenreAnswer } from "./genres/combine";
 import { createDiscogsSource } from "./genres/discogs/source";
 import { createMusicBrainzSource } from "./genres/musicbrainz/source";
@@ -11,7 +12,7 @@ import { createMockGenres } from "./library/mock/genres";
 import { createMockLibrary } from "./library/mock/library";
 import { createSpotifyLibrary, spotifySignInPending } from "./library/spotify/library";
 import { openMemory } from "./memory/db";
-import { COMPARE_KEY, DRAFT_KEY, MOVE_KEY, PLAYLIST_CACHE_KEY } from "./preferences/keys";
+import { COMPARE_KEY, DRAFT_KEY, MOVE_KEY, PLAYLIST_CACHE_KEY, PLAYLIST_ITEMS_KEY } from "./preferences/keys";
 import { text } from "./text";
 import { App } from "./ui/App";
 import "./ui/styles.css";
@@ -32,13 +33,20 @@ try {
     // The published callback is handing this sign-in back to the local app.
   } else {
     const memory = await openMemory();
+    const storage = await openPersistentStorage(localStorage).catch((error) => {
+      console.error("Genre Box could not initialize IndexedDB storage; using localStorage fallback.", error);
+      window.dispatchEvent(new CustomEvent("genre-box:storage-error", { detail: error }));
+      return localStorage;
+    });
     const mocked = import.meta.env.MODE === "mock";
-    if (mocked && catalogNeedsReset(localStorage)) {
+    if (mocked && catalogNeedsReset(storage)) {
       await memory.replaceAll({ version: 1, artistTags: [], groupTags: [], trackTags: [], artistSources: [] });
-      localStorage.removeItem(DRAFT_KEY);
-      localStorage.removeItem(COMPARE_KEY);
-      localStorage.removeItem(MOVE_KEY);
-      localStorage.removeItem(PLAYLIST_CACHE_KEY);
+      storage.removeItem(DRAFT_KEY);
+      storage.removeItem(COMPARE_KEY);
+      storage.removeItem(MOVE_KEY);
+      storage.removeItem(PLAYLIST_CACHE_KEY);
+      storage.removeItem(PLAYLIST_ITEMS_KEY);
+      if ("flush" in storage) await storage.flush();
     }
     const stoppedKey = "genre-box.stopped";
     const accountKey = "genre-box.account";
@@ -141,7 +149,7 @@ try {
       genres,
       genreSetups: mocked ? [mockGenres] : [discogs],
       memory,
-      tutorialStorage: localStorage,
+      tutorialStorage: storage,
       activity,
     });
     root.render(<App controller={controller} storageAvailable />);

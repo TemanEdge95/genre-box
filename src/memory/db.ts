@@ -84,12 +84,13 @@ function memoryFrom(db: IDBPDatabase<Schema>): TagMemory {
 }
 
 export async function openMemory(): Promise<TagMemory> {
-  const db = await openDB<Schema>("genre-box", 2, {
+  const db = await openDB<Schema>("genre-box", 3, {
     upgrade(database) {
       if (!database.objectStoreNames.contains("artistTags")) database.createObjectStore("artistTags");
       if (!database.objectStoreNames.contains("groupTags")) database.createObjectStore("groupTags");
       if (!database.objectStoreNames.contains("trackTags")) database.createObjectStore("trackTags");
       if (!database.objectStoreNames.contains("artistSources")) database.createObjectStore("artistSources");
+      if (!database.objectStoreNames.contains("appStorage")) database.createObjectStore("appStorage");
     },
   });
   return memoryFrom(db);
