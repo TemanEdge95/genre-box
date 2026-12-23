@@ -36,7 +36,7 @@ jobs:
       - run: VITE_DISCOGS_KEY= VITE_DISCOGS_SECRET= npx vite build --base /genre-box/
       - run: cp dist/index.html dist/404.html
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
       - id: deployment
