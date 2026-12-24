@@ -33,6 +33,13 @@ describe("movesFor", () => {
     });
   });
 
+  it("leaves a held-back track where it is and still moves the rest of the artist", () => {
+    expect(movesFor(group, "post", new Set(["t2"]))).toEqual({
+      add: [],
+      remove: [{ playlistId: "rock", trackIds: ["t1"] }],
+    });
+  });
+
   it("moves every track of the artist into a playlist that will be created", () => {
     expect(movesFor(group, "create-1")).toEqual({
       add: [{ playlistId: "create-1", trackIds: ["t1", "t2"] }],

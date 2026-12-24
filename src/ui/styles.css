@@ -113,6 +113,10 @@ body {
   overflow-wrap: anywhere;
 }
 
+.error-alert {
+  scroll-margin-top: calc(var(--appbar-height) + env(safe-area-inset-top) + 16px);
+}
+
 .content {
   display: flex;
   flex-direction: column;
@@ -467,6 +471,10 @@ body {
   display: grid;
   place-items: center;
   background: #014840;
+}
+
+[data-theme="glass"] .cover-liked {
+  background: linear-gradient(to top, #01332e, #0a6b62);
 }
 
 .cover-liked svg {
@@ -1692,6 +1700,17 @@ h6,
   overflow: hidden;
 }
 
+.choice-fill {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  box-sizing: border-box;
+  border-radius: 12px;
+  pointer-events: none;
+}
+
 .choice-indicator {
   position: absolute;
   top: 0;
@@ -1699,8 +1718,12 @@ h6,
   z-index: 2;
   box-sizing: border-box;
   border: var(--selection-border-width) solid #03DAC6;
-  border-radius: 8px;
+  border-radius: 12px;
   pointer-events: none;
+}
+
+.choice-fill.is-moving {
+  transition: transform var(--motion-short) var(--ease-standard);
 }
 
 .choice-indicator.is-moving {
@@ -1729,7 +1752,18 @@ h6,
   animation: motion-enter var(--motion-medium) var(--ease-decelerate) both;
 }
 
+[data-theme="glass"] html,
 [data-theme="glass"] body {
+  background-color: #16181a;
+  background-image: none;
+}
+
+[data-theme="glass"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background-color: #16181a;
   background-image:
     linear-gradient(180deg, rgba(90, 120, 128, 0.22), transparent 36%),
@@ -1769,12 +1803,20 @@ h6,
   background-image: none;
   border: 1px solid rgba(255, 255, 255, 0.28);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 28px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(28px) saturate(1.45);
-  -webkit-backdrop-filter: blur(28px) saturate(1.45);
+  backdrop-filter: blur(12px) saturate(1.45);
+  -webkit-backdrop-filter: blur(12px) saturate(1.45);
 }
 
-[data-theme="glass"] .app-bar-fixed.MuiAppBar-root,
+[data-theme="glass"] .app-bar-fixed.MuiAppBar-root {
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+}
+
 [data-theme="glass"] .bottom-nav {
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-bottom: 0;
   border-left: 0;
   border-right: 0;
 }
@@ -1783,48 +1825,209 @@ h6,
   border-color: rgba(255, 255, 255, 0.28);
 }
 
-[data-theme="glass"] .MuiButton-contained {
-  background-color: rgba(3, 218, 198, 0.72);
+[data-theme="glass"] .MuiChip-root {
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(18, 18, 18, 0.16));
+}
+
+[data-theme="glass"] .choice-bar {
+  background-color: transparent;
   background-image: none;
-  color: #000000;
+  border-radius: 16px;
+}
+
+[data-theme="glass"] .choice-bar.MuiToggleButtonGroup-root {
+  background-color: transparent;
+  background-image: none;
+  border-radius: 16px;
+}
+
+[data-theme="glass"] .choice-bar .MuiToggleButton-root {
+  background-color: transparent;
+  background-image: none;
+  border: 0;
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.87);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-theme="glass"] .choice-fill {
+  display: block;
+  border-radius: 10px;
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(18, 18, 18, 0.32));
+  backdrop-filter: blur(12px) saturate(1.45);
+  -webkit-backdrop-filter: blur(12px) saturate(1.45);
+}
+
+[data-theme="glass"] .choice-bar .MuiToggleButton-root.Mui-selected,
+[data-theme="glass"] .choice-bar .MuiToggleButton-root.Mui-selected:hover {
+  background-color: transparent;
+  background-image: none;
+  color: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-theme="glass"] .choice-indicator {
+  padding: 1px;
+  border: 0;
+  border-radius: 10px;
+  background-color: transparent;
+  background-image: linear-gradient(135deg, #5eead4, #03DAC6 50%, #0f766e);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+[data-theme="glass"] .list:not(.is-grid) .list-item[aria-selected="true"],
+[data-theme="glass"] .list:not(.is-grid) .list-item[aria-selected="true"]:hover,
+[data-theme="glass"] .compare-side.is-chosen {
+  position: relative;
+  outline: none;
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(18, 18, 18, 0.32));
+  border: 1px solid transparent;
+}
+
+[data-theme="glass"] .list.is-grid .list-item[aria-selected="true"] {
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(18, 18, 18, 0.32));
+}
+
+[data-theme="glass"] .list:not(.is-grid) .list-item[aria-selected="true"]::after,
+[data-theme="glass"] .compare-side.is-chosen::after,
+[data-theme="glass"] .list.is-grid .list-item[aria-selected="true"]::after,
+[data-theme="glass"] .MuiChip-filled.MuiChip-colorPrimary::after,
+[data-theme="glass"] .tag-chip.is-selected::after,
+[data-theme="glass"] .list-check::after,
+[data-theme="glass"] .step-index::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1px;
+  border: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, #5eead4, #03DAC6 50%, #0f766e);
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+[data-theme="glass"] .MuiButton-contained {
+  position: relative;
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(18, 18, 18, 0.32));
+  color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px rgba(0, 0, 0, 0.24);
-  backdrop-filter: blur(18px) saturate(1.45);
-  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(12px) saturate(1.45);
+  -webkit-backdrop-filter: blur(12px) saturate(1.45);
 }
 
 [data-theme="glass"] .MuiButton-contained:hover {
-  background-color: rgba(100, 255, 218, 0.78);
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(18, 18, 18, 0.36));
 }
 
 [data-theme="glass"] .MuiButton-contained.Mui-disabled {
-  background-color: rgba(255, 255, 255, 0.12);
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(18, 18, 18, 0.32));
   color: rgba(255, 255, 255, 0.38);
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow: none;
+  backdrop-filter: blur(12px) saturate(1.45);
+  -webkit-backdrop-filter: blur(12px) saturate(1.45);
+}
+
+[data-theme="glass"] .MuiButton-outlined {
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(18, 18, 18, 0.32));
+}
+
+[data-theme="glass"] .MuiButton-text {
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(18, 18, 18, 0.32));
+}
+
+[data-theme="glass"] .MuiIconButton-root {
+  position: relative;
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(18, 18, 18, 0.32));
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(12px) saturate(1.45);
+  -webkit-backdrop-filter: blur(12px) saturate(1.45);
+}
+
+[data-theme="glass"] .locale-select .MuiOutlinedInput-root {
+  position: relative;
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(18, 18, 18, 0.32));
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(12px) saturate(1.45);
+  -webkit-backdrop-filter: blur(12px) saturate(1.45);
+}
+
+[data-theme="glass"] .MuiRadio-root.Mui-checked [data-symbol="radio_button_checked"] path:last-child {
+  fill: #03DAC6;
+  stroke: none;
+}
+
+[data-theme="glass"] .locale-mark {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+[data-theme="glass"] .locale-mark svg {
+  filter: none;
+}
+
+[data-theme="glass"] .locale-mark::after {
+  content: none;
 }
 
 [data-theme="glass"] .MuiChip-filled.MuiChip-colorPrimary,
 [data-theme="glass"] .tag-chip.is-selected {
-  background-color: rgba(3, 218, 198, 0.72);
-  background-image: none;
-  color: #000000;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px rgba(0, 0, 0, 0.24);
-  backdrop-filter: blur(18px) saturate(1.45);
-  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  position: relative;
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(15, 118, 110, 0.32), rgba(3, 80, 76, 0.24));
+  color: #ffffff;
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(20px) saturate(1.55);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
 }
 
 [data-theme="glass"] .MuiChip-filled.MuiChip-colorPrimary:hover,
 [data-theme="glass"] .tag-chip.is-selected:hover {
-  background-color: rgba(100, 255, 218, 0.78);
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(15, 118, 110, 0.40), rgba(3, 80, 76, 0.30));
 }
 
 [data-theme="glass"] .list-check,
 [data-theme="glass"] .step-index {
-  background-color: rgba(3, 218, 198, 0.72);
-  backdrop-filter: blur(18px) saturate(1.45);
-  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  position: relative;
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(15, 118, 110, 0.34), rgba(3, 80, 76, 0.26));
+  border: 1px solid transparent;
+  color: #ffffff;
+  backdrop-filter: blur(20px) saturate(1.55);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
 }
 
 [data-theme="glass"] .app-update {
@@ -1841,8 +2044,8 @@ h6,
 
 [data-theme="glass"] .stat-icon {
   background: rgba(18, 18, 18, 0.42);
-  backdrop-filter: blur(18px) saturate(1.45);
-  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  backdrop-filter: blur(12px) saturate(1.45);
+  -webkit-backdrop-filter: blur(12px) saturate(1.45);
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -1881,12 +2084,47 @@ h6,
   }
 
   [data-theme="glass"] .MuiButton-contained,
+  [data-theme="glass"] .MuiButton-outlined,
+  [data-theme="glass"] .MuiButton-text,
+  [data-theme="glass"] .MuiIconButton-root,
+  [data-theme="glass"] .locale-select .MuiOutlinedInput-root {
+    background-color: #1E1E1E;
+    background-image: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
   [data-theme="glass"] .MuiChip-filled.MuiChip-colorPrimary,
   [data-theme="glass"] .tag-chip.is-selected,
   [data-theme="glass"] .list-check,
   [data-theme="glass"] .step-index {
-    background-color: #03DAC6;
+    background-color: #0f766e;
+    background-image: none;
+    color: #ffffff;
     box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  [data-theme="glass"] .choice-bar .MuiToggleButton-root {
+    background-image: none;
+    background-color: transparent;
+  }
+
+  [data-theme="glass"] .choice-bar .MuiToggleButton-root.Mui-selected {
+    background-image: none;
+    background-color: transparent;
+  }
+
+  [data-theme="glass"] .MuiChip-root {
+    background-image: none;
+    background-color: #1E1E1E;
+  }
+
+  [data-theme="glass"] .choice-fill {
+    background-image: none;
+    background-color: #1E1E1E;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }

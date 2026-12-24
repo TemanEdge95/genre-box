@@ -5,7 +5,7 @@ import { artistIdsOf, type ChoiceScope } from "../tags/resolve";
 import { identity, isPresent } from "./presence";
 
 export type ItemDecision =
-  | { status: "skipped"; reason: "episode" | "local" }
+  | { status: "skipped"; reason: "episode" | "local" | "excluded" }
   | { status: "ask"; suggestions: Tag[] }
   | { status: "ready"; tags: Tag[] };
 
@@ -30,7 +30,7 @@ export interface PlanRow {
   key: string;
   item: LibraryItem;
   state: "ready" | "ask" | "skipped";
-  skipReason?: "episode" | "local";
+  skipReason?: "episode" | "local" | "excluded";
   tags: Tag[];
   suggestions: Tag[];
   /**

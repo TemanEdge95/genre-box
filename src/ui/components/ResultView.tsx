@@ -5,7 +5,8 @@ import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
 import Typography from "@mui/material/Typography";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { scrollErrorIntoView } from "../scrollError";
 import type { ApplyResult } from "../../plan/apply";
 import { finishedCount, unfinishedParts } from "../../plan/progress";
 import { text } from "../../text";
@@ -34,6 +35,10 @@ export function ResultView(props: {
   const sum = (entries: Array<{ trackIds: string[] }>) => entries.reduce((total, entry) => total + entry.trackIds.length, 0);
   const progress = finishedCount(result.parts);
   const unfinished = unfinishedParts(result.parts, result.failed.length);
+  const firstError = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result.failed.length > 0) scrollErrorIntoView(firstError.current);
+  }, [result.failed]);
   return (
     <>
     <Card>
@@ -48,7 +53,7 @@ export function ResultView(props: {
         {progress ? <Typography variant="body2">{text.result.stepsFinished(progress.done, progress.total)}</Typography> : null}
         {result.stopped?.reason === "unknown" ? <Alert severity="warning">{text.result.unanswered}</Alert> : null}
         {result.failed.map((failure, index) => (
-          <Alert key={index} severity="error">
+          <Alert key={index} ref={index === 0 ? firstError : undefined} className="error-alert" severity="error">
             {props.quotaNotice && (failure.message === text.library.quotaExceeded || result.stopped?.reason === "quota") ? props.quotaNotice : failure.message}
           </Alert>
         ))}

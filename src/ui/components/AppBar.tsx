@@ -8,10 +8,13 @@ import Typography from "@mui/material/Typography";
 import type { LibraryBrand } from "../../library/types";
 import { text } from "../../text";
 import { appAssetPath } from "../../app/basePath";
+import { useIconTheme } from "../useIconTheme";
 import { BrandIcon } from "./Credit";
 
 function BrandMark() {
-  return <img className="brand-mark" src={appAssetPath("icon.svg", import.meta.env.BASE_URL)} alt="" />;
+  const glass = useIconTheme() === "glass";
+  const file = glass ? "icon-glass.svg" : "icon.svg";
+  return <img className="brand-mark" src={appAssetPath(file, import.meta.env.BASE_URL)} alt="" />;
 }
 
 export function AppBar(props: {

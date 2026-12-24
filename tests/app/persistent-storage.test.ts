@@ -30,13 +30,15 @@ describe("persistent app storage", () => {
     legacy.setItem(DRAFT_KEY, draft);
     legacy.setItem("genre-box.theme", "dark");
 
-    const storage = await openPersistentStorage(legacy);\n    opened.push(storage);
+    const storage = await openPersistentStorage(legacy);
+    opened.push(storage);
     expect(storage.getItem(DRAFT_KEY)).toBe(draft);
     expect(legacy.getItem(DRAFT_KEY)).toBeNull();
     expect(storage.getItem("genre-box.theme")).toBe("dark");
     await storage.flush();
 
-    const reopened = await openPersistentStorage(legacy);\n    opened.push(reopened);
+    const reopened = await openPersistentStorage(legacy);
+    opened.push(reopened);
     expect(reopened.getItem(DRAFT_KEY)).toBe(draft);
     storage.close();
     reopened.close();
@@ -44,7 +46,8 @@ describe("persistent app storage", () => {
 
   it("stores large playlist caches without writing them to localStorage", async () => {
     const legacy = memoryStorage();
-    const storage = await openPersistentStorage(legacy);\n    opened.push(storage);
+    const storage = await openPersistentStorage(legacy);
+    opened.push(storage);
     const cache = JSON.stringify({ playlist: { revision: "1", items: Array.from({ length: 1000 }, (_, i) => ({ id: String(i), name: "x".repeat(1000) })) } });
 
     storage.setItem(PLAYLIST_ITEMS_KEY, cache);
@@ -53,15 +56,12 @@ describe("persistent app storage", () => {
 
     expect(storage.getItem(PLAYLIST_ITEMS_KEY)).toBe(cache);
     expect(legacy.getItem(PLAYLIST_ITEMS_KEY)).toBeNull();
-    const reopened = await openPersistentStorage(legacy);\n    opened.push(reopened);
+    const reopened = await openPersistentStorage(legacy);
+    opened.push(reopened);
     expect(reopened.getItem(PLAYLIST_ITEMS_KEY)).toBe(cache);
     storage.close();
     reopened.close();
   });
-
-
-});
-
 
   it("reports an IndexedDB write failure instead of silently claiming persistence", async () => {
     const legacy = memoryStorage();
@@ -77,4 +77,4 @@ describe("persistent app storage", () => {
     expect(storage.persistenceError).toBeTruthy();
     expect(report).toHaveBeenCalled();
   });
-\n});\n
+});

@@ -20,6 +20,7 @@ import { useCardLeave } from "../cardLeave";
 import { ChoiceBar } from "./ChoiceBar";
 import { SourceLink } from "./Credit";
 import { EmptyList } from "./EmptyList";
+import { HeldTracks } from "./HeldTracks";
 import { TagChip } from "./TagChip";
 
 export type MoveFilter = "ask" | "ready" | "skipped" | "creates";
@@ -367,6 +368,15 @@ function MoveCard(props: {
             <PresentSide key={side.playlistId} side={side} brand={props.brand} />
           ))}
         </Box>
+        <HeldTracks
+          tracks={props.group.heldTracks ?? []}
+          heading={text.move.heldTracks}
+          previousLabel={text.move.previousPage}
+          nextLabel={text.move.nextPage}
+          pageLabel={text.move.page}
+          pagesAria={text.move.heldTracks}
+          busy={props.busy}
+        />
         <Typography className="move-to-title" variant="h6" component="h4" id={`move-to-${props.group.artistId}`}>
           <SymbolIcon name="arrow_downward" color="primary" />
           {text.move.destinations}

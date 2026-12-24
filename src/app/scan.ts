@@ -4,6 +4,7 @@ import type { ArtistSourceRecord, TagMemory } from "../memory/types";
 import { buildPlan, destinationCandidates, type ItemDecision, type Plan } from "../plan/build";
 import { tagsByArtist } from "../plan/presence";
 import { readTrackIds, type KnownPlaylists } from "../plan/read";
+import { heldMarksFrom, isHeldTrack, playlistsWithExcludedTags } from "../compare/held";
 import { text } from "../text";
 import type { Tag } from "../tags/normalize";
 import { isAbortError, throwIfAborted } from "./abort";
@@ -46,6 +47,13 @@ export async function scanPlaylist(input: {
     signal: input.signal,
     onProgress: (index, total, playlist) => report(text.progress.readingPlaylists(index, total, playlist.name)),
   });
+  const excludedPlaylists = playlistsWithExcludedTags(playlists, tagsOf, excluded, input.sourcePlaylistId);
+  const excludedItems = new Map<string, LibraryItem[]>();
+  for (const playlist of excludedPlaylists) {
+    throwIfAborted(input.signal);
+    excludedItems.set(playlist.id, await input.provider.getItems(playlist.id));
+  }
+  const heldMarks = heldMarksFrom(excludedItems);
   // Playlist tags are collected here. A tag is used on its own only when the saved genre list also has it.
   const playlistTagsByArtistId = tagsByArtist({ playlists: writable, marks: trackIdsByPlaylist, tagsOf });
   const savedSources = new Map<string, ArtistSourceRecord>();
@@ -110,6 +118,10 @@ export async function scanPlaylist(input: {
     throwIfAborted(input.signal);
     if (item.kind !== "track") {
       entries.push({ item, decision: { status: "skipped", reason: item.kind } });
+      continue;
+    }
+    if (isHeldTrack(heldMarks, item)) {
+      entries.push({ item, decision: { status: "skipped", reason: "excluded" } });
       continue;
     }
     const genreByArtistId = new Map<string, GenreSuggestion[]>(

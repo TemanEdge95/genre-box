@@ -328,6 +328,7 @@ export const en = {
     actionsLabel: "Plan actions",
     update: (count: number) => `Update ${count} ${count === 1 ? "playlist" : "playlists"}`,
     skippedRow: "Skipped",
+    skippedExcluded: "This track stays where it is because it is already in a playlist with an excluded genre.",
     removePlaylist: (name: string) => `Remove ${name}`,
     addTagPlaceholder: "#post_punk",
     destinationExisting: (name: string, alreadyPresent: boolean) =>
@@ -409,6 +410,7 @@ export const en = {
     page: (page: number, pages: number) => `${page} of ${pages}`,
     trackPagesLabel: (playlistName: string) => `Tracks in ${playlistName}`,
     tracks: (count: number) => `${count} ${count === 1 ? "track" : "tracks"}`,
+    heldTracks: "These tracks stay where they are because they are already in a playlist with an excluded genre.",
     actionsLabel: "Compare actions",
     update: (count: number) => `Update ${count} ${count === 1 ? "artist" : "artists"}`,
   },
@@ -436,6 +438,7 @@ export const en = {
     page: (page: number, pages: number) => `${page} of ${pages}`,
     trackPagesLabel: (playlistName: string) => `Tracks in ${playlistName}`,
     tracks: (count: number) => `${count} ${count === 1 ? "track" : "tracks"}`,
+    heldTracks: "These tracks stay where they are because they are already in a playlist with an excluded genre.",
     actionsLabel: "Move actions",
     update: (count: number) => `Update ${count} ${count === 1 ? "artist" : "artists"}`,
   },

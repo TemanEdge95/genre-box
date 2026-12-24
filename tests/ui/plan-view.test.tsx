@@ -91,6 +91,27 @@ describe("PlanView lookup notice", () => {
     expect(view.getByRole("heading", { name: "Playlists to create" }).closest(".MuiPaper-outlined")).toBeTruthy();
   });
 
+  it("explains a track held back by an excluded playlist and does not offer Ask again", () => {
+    const heldPlan: Plan = {
+      sourcePlaylistId: "source",
+      creates: [],
+      rows: [
+        {
+          key: "t-held",
+          item: { id: "t-held", name: "Instrumental", kind: "track", artists: [{ id: "a", name: "Artist" }] },
+          state: "skipped",
+          skipReason: "excluded",
+          tags: [],
+          suggestions: [],
+          destinations: [],
+        },
+      ],
+    };
+    const view = within(render(<PlanView plan={heldPlan} brand={testBrand} filter="skipped" {...noop} />).container);
+    expect(view.getByText("This track stays where it is because it is already in a playlist with an excluded genre.")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Choose genres" })).toBeNull();
+  });
+
   it("lets a skipped track return to ask", () => {
     const asked: string[] = [];
     const skippedPlan: Plan = {

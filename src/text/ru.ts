@@ -327,6 +327,7 @@ export const ru: Messages = {
     actionsLabel: "Действия плана",
     update: (count: number) => `Обновить ${count} ${plural(count, "плейлист", "плейлиста", "плейлистов")}`,
     skippedRow: "Пропущено",
+    skippedExcluded: "Этот трек остаётся на месте, потому что он уже есть в плейлисте с исключённым жанром.",
     removePlaylist: (name: string) => `Удалить ${name}`,
     addTagPlaceholder: "#post_punk",
     destinationExisting: (name: string, alreadyPresent: boolean) =>
@@ -410,6 +411,7 @@ export const ru: Messages = {
     page: (page: number, pages: number) => `${page} из ${pages}`,
     trackPagesLabel: (playlistName: string) => `Треки в ${playlistName}`,
     tracks: (count: number) => `${count} ${plural(count, "трек", "трека", "треков")}`,
+    heldTracks: "Эти треки остаются на месте, потому что они уже есть в плейлисте с исключённым жанром.",
     actionsLabel: "Действия сравнения",
     update: (count: number) => `Обновить ${count} ${plural(count, "артиста", "артистов", "артистов")}`,
   },
@@ -437,6 +439,7 @@ export const ru: Messages = {
     page: (page: number, pages: number) => `${page} из ${pages}`,
     trackPagesLabel: (playlistName: string) => `Треки в ${playlistName}`,
     tracks: (count: number) => `${count} ${plural(count, "трек", "трека", "треков")}`,
+    heldTracks: "Эти треки остаются на месте, потому что они уже есть в плейлисте с исключённым жанром.",
     actionsLabel: "Действия перемещения",
     update: (count: number) => `Обновить ${count} ${plural(count, "артиста", "артистов", "артистов")}`,
   },

@@ -115,7 +115,7 @@ describe("createController compare", () => {
       tutorialStorage: saved,
     });
     const review = await controller.compare(["#archive"]);
-    expect(getItems).toHaveBeenCalledTimes(2);
+    expect(getItems).toHaveBeenCalledTimes(3);
     expect(review.groups.map((group) => group.artistId)).toEqual(["ada"]);
     getItems.mockClear();
     await controller.compare(["#archive"]);

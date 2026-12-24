@@ -30,6 +30,8 @@ export interface CompareGroup {
   artistId: string;
   artistName: string;
   sides: CompareSide[];
+  /** Tracks of this artist that already live in a playlist with an excluded genre. */
+  heldTracks?: CompareTrack[];
 }
 
 /** A playlist id to keep, a create key, or `"skip"` when the artist should be left alone. */

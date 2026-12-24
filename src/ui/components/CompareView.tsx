@@ -16,6 +16,7 @@ import { useCardLeave } from "../cardLeave";
 import { ChoiceBar } from "./ChoiceBar";
 import { SourceLink } from "./Credit";
 import { EmptyList } from "./EmptyList";
+import { HeldTracks } from "./HeldTracks";
 import { TagChip } from "./TagChip";
 
 export type CompareFilter = "ask" | "ready" | "skipped" | "creates";
@@ -358,6 +359,15 @@ function CompareCard(props: {
             />
           ))}
         </Box>
+        <HeldTracks
+          tracks={props.group.heldTracks ?? []}
+          heading={text.compare.heldTracks}
+          previousLabel={text.compare.previousPage}
+          nextLabel={text.compare.nextPage}
+          pageLabel={text.compare.page}
+          pagesAria={text.compare.heldTracks}
+          busy={props.busy}
+        />
         <hr className="card-divider compare-choices-divider" />
         <Typography variant="body2" color="text.secondary">{text.compare.additionalChoices}</Typography>
         <Box className="compare-sides compare-creates">

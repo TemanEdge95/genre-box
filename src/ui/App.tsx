@@ -24,6 +24,7 @@ import { unfinishedParts } from "../plan/progress";
 import { confirmCount, type Plan } from "../plan/build";
 import { TUTORIAL_KEY } from "../preferences/keys";
 import { applyTheme, readTheme } from "../preferences/theme";
+import { scrollErrorIntoView } from "./scrollError";
 import { accountLineFor, applyLocale, readLocale, saveLocale, text, type Locale } from "../text";
 import { AppBar } from "./components/AppBar";
 import { ChoiceBar } from "./components/ChoiceBar";
@@ -87,6 +88,14 @@ function failureText(controller: AppController, reason: unknown, fallback: strin
   return reason instanceof Error ? reason.message : fallback;
 }
 
+function StorageError() {
+  const alert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollErrorIntoView(alert.current);
+  }, []);
+  return <Alert ref={alert} className="error-alert" severity="error">{text.storageUnavailable}</Alert>;
+}
+
 export function App(props: { controller: AppController | null; storageAvailable: boolean }) {
   applyLocale(readLocale());
   applyTheme(readTheme());
@@ -94,7 +103,7 @@ export function App(props: { controller: AppController | null; storageAvailable:
     <ThemeProvider theme={theme}>
       <CssBaseline />
       {!props.storageAvailable || !props.controller ? (
-        <Alert severity="error">{text.storageUnavailable}</Alert>
+        <StorageError />
       ) : (
         <Shell controller={props.controller} />
       )}
@@ -133,6 +142,7 @@ function Shell({ controller }: { controller: AppController }) {
   const [moveResult, setMoveResult] = useState<CompareResult | null>(null);
   const [moveFilter, setMoveFilter] = useState<MoveFilter>("ask");
   const [error, setError] = useState("");
+  const errorAlert = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState("");
   const [showHelp, setShowHelp] = useState(false);
   const [filter, setFilter] = useState<Filter>("ask");
@@ -157,6 +167,10 @@ function Shell({ controller }: { controller: AppController }) {
       mounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (error && error !== text.status.stopped) scrollErrorIntoView(errorAlert.current);
+  }, [error]);
 
   function stopWork() {
     run.current += 1;
@@ -605,7 +619,7 @@ function Shell({ controller }: { controller: AppController }) {
         {progress && screen !== "checking" ? <ProgressBar message={progress} onStop={stopWork} /> : null}
       </AppBar>
       <main className={screen === "connect" || screen === "setup" || screen === "playlists" || screen === "settings" || screen === "plan" || screen === "compare-review" || screen === "move-review" || screen === "result" || screen === "compare-result" || screen === "move-result" ? "content has-bottom-nav" : "content"}>
-        {error ? <Alert className="motion-enter" severity={error === text.status.stopped ? "info" : "error"} role="alert">{error}</Alert> : null}
+        {error ? <Alert ref={errorAlert} className="motion-enter error-alert" severity={error === text.status.stopped ? "info" : "error"} role="alert">{error}</Alert> : null}
         {notice ? <Alert className="motion-enter" severity="success" role="status">{notice}</Alert> : null}
         <div key={screen} className="screen-stack motion-screen">
         {screen === "connect" && !progress ? (

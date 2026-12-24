@@ -115,13 +115,17 @@ function RowEditor({
             <SymbolIcon name="album" aria-hidden="true" />
             {row.item.name}
           </Typography>
-          <Typography variant="body2" color="text.secondary">{text.plan.skippedRow}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {row.skipReason === "excluded" ? text.plan.skippedExcluded : text.plan.skippedRow}
+          </Typography>
           {link ? <SourceLink brand={brand} kind={link.kind} id={link.id} /> : null}
-          <Box className="actions">
-            <Button variant="outlined" disabled={disabled} onClick={() => void onAskAgain(row.key)}>
-              {text.actions.askAgain}
-            </Button>
-          </Box>
+          {row.skipReason === "excluded" ? null : (
+            <Box className="actions">
+              <Button variant="outlined" disabled={disabled} onClick={() => void onAskAgain(row.key)}>
+                {text.actions.askAgain}
+              </Button>
+            </Box>
+          )}
         </CardContent>
       </Card>
     );

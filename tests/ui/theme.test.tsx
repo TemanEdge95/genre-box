@@ -207,10 +207,12 @@ describe("theme", () => {
 
   it("paints Glass panels with blur and a teal glow", async () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
-    expect(css).toMatch(/\[data-theme="glass"\][\s\S]*backdrop-filter:\s*blur\(28px\)\s*saturate/);
+    expect(css).toMatch(/\[data-theme="glass"\][\s\S]*backdrop-filter:\s*blur\(12px\)\s*saturate/);
     expect(css).toMatch(/\[data-theme="glass"\] body \{[^}]*background-color:\s*#16181a/);
-    expect(css).toMatch(/\[data-theme="glass"\] body \{[^}]*rgba\(90,\s*120,\s*128,\s*0\.22\)/);
-    expect(css).toMatch(/\[data-theme="glass"\] body \{[^}]*rgba\(3,\s*218,\s*198,\s*0\.14\)/);
+    expect(css).toMatch(/\[data-theme="glass"\] body::before \{[^}]*position:\s*fixed/);
+    expect(css).toMatch(/\[data-theme="glass"\] body::before \{[^}]*inset:\s*0/);
+    expect(css).toMatch(/\[data-theme="glass"\] body::before \{[^}]*rgba\(90,\s*120,\s*128,\s*0\.22\)/);
+    expect(css).toMatch(/\[data-theme="glass"\] body::before \{[^}]*rgba\(3,\s*218,\s*198,\s*0\.14\)/);
     expect(css).toMatch(/\[data-theme="glass"\][\s\S]*rgba\(18,\s*18,\s*18,\s*0\.42\)/);
     expect(css).toMatch(/\[data-theme="glass"\][\s\S]*inset 0 1px 0 rgba\(255,\s*255,\s*255,\s*0\.22\)/);
     expect(css).toMatch(/prefers-reduced-transparency:\s*reduce/);
@@ -249,12 +251,147 @@ describe("theme", () => {
   it("keeps selected Glass chips readable on a teal fill", async () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
     expect(css).toMatch(
-      /\[data-theme="glass"\][^{]*MuiChip-filled[^{]*\{[^}]*background-color:\s*rgba\(3,\s*218,\s*198,\s*0\.72\)/,
+      /\[data-theme="glass"\][^{]*MuiChip-filled[^{]*\{[^}]*rgba\(15,\s*118,\s*110,\s*0\.32\)/,
     );
-    expect(css).toMatch(/\[data-theme="glass"\][^{]*MuiChip-filled[^{]*\{[^}]*color:\s*#000000/);
+    expect(css).toMatch(/\[data-theme="glass"\][^{]*MuiChip-filled[^{]*\{[^}]*color:\s*#ffffff/);
     expect(css).toMatch(
-      /prefers-reduced-transparency:\s*reduce[\s\S]*MuiChip-filled[\s\S]*background-color:\s*#03DAC6/,
+      /prefers-reduced-transparency:\s*reduce[\s\S]*MuiChip-filled[\s\S]*background-color:\s*#0f766e/,
     );
+  });
+
+  it("keeps only the inner Glass hairline on the app bar and bottom nav", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\[data-theme="glass"\] \.app-bar-fixed\.MuiAppBar-root[^{]*\{[^}]*border-top:\s*0/);
+    expect(css).toMatch(/\[data-theme="glass"\] \.app-bar-fixed\.MuiAppBar-root[^{]*\{[^}]*border-bottom:\s*1px solid/);
+    expect(css).toMatch(/\[data-theme="glass"\] \.bottom-nav[^{]*\{[^}]*border-bottom:\s*0/);
+    expect(css).toMatch(/\[data-theme="glass"\] \.bottom-nav[^{]*\{[^}]*border-top:\s*1px solid/);
+  });
+
+  it("uses a light Glass blur on buttons and text fields", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\[data-theme="glass"\] \.MuiButton-contained \{[^}]*backdrop-filter:\s*blur\(12px\)/);
+    expect(css).toMatch(/\[data-theme="glass"\][\s\S]*MuiOutlinedInput-root[\s\S]*backdrop-filter:\s*blur\(12px\)/);
+    expect(css).not.toMatch(/backdrop-filter:\s*blur\(28px\)/);
+  });
+
+  it("paints Glass accent controls as see-through teal glass with white labels", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.MuiButton-contained \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.list-check[\s\S]*linear-gradient\(180deg,\s*rgba\(15,\s*118,\s*110,\s*0\.34\),\s*rgba\(3,\s*80,\s*76,\s*0\.26\)\)/,
+    );
+    expect(css).toMatch(/mask-composite:\s*exclude/);
+    expect(css).not.toMatch(/\[data-theme="glass"\] \.MuiButton-contained \{[^}]*rgba\(3,\s*218,\s*198,\s*0\.72\)/);
+    expect(css).not.toMatch(
+      /\[data-theme="glass"\] \.MuiButton-contained \{[^}]*rgba\(15,\s*118,\s*110,\s*0\.36\)/,
+    );
+  });
+
+  it("gives quiet Glass chips a glass fill and leaves unselected tabs empty", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.choice-bar \{[^}]*background-color:\s*transparent/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.choice-bar \.MuiToggleButton-root \{[^}]*background-image:\s*none/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.choice-bar \.MuiToggleButton-root \{[^}]*background-color:\s*transparent/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.choice-bar \.MuiToggleButton-root \{[^}]*border:\s*0/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.choice-fill \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.choice-bar \.MuiToggleButton-root\.Mui-selected \{[^}]*background-image:\s*none/,
+    );
+    expect(css).toMatch(/\[data-theme="glass"\] \.choice-bar \{[^}]*border-radius:\s*16px/);
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.choice-bar \.MuiToggleButton-root \{[^}]*border-radius:\s*10px/,
+    );
+    expect(css).toMatch(/\[data-theme="glass"\] \.choice-indicator \{[^}]*border-radius:\s*10px/);
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.MuiChip-root \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.07\),\s*rgba\(18,\s*18,\s*18,\s*0\.16\)\)/,
+    );
+  });
+
+  it("keeps disabled Glass buttons on the glass gradient", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.MuiButton-contained\.Mui-disabled \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+    );
+    expect(css).not.toMatch(
+      /\[data-theme="glass"\] \.MuiButton-contained\.Mui-disabled \{[^}]*background-image:\s*none/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.MuiButton-contained\.Mui-disabled \{[^}]*color:\s*rgba\(255,\s*255,\s*255,\s*0\.38\)/,
+    );
+  });
+
+  it("slides the Glass tab fill with the selection rim", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.choice-fill\.is-moving \{[^}]*transition:\s*transform/);
+    expect(css).toMatch(/\[data-theme="glass"\] \.choice-fill \{[^}]*display:\s*block/);
+  });
+
+  it("paints Glass buttons and dropdowns with the selected-tab gradient", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.MuiIconButton-root \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.MuiButton-outlined \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.locale-select \.MuiOutlinedInput-root \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+    );
+    expect(css).not.toMatch(
+      /\[data-theme="glass"\] \.MuiIconButton-root \{[^}]*rgba\(15,\s*118,\s*110,\s*0\.36\)/,
+    );
+    expect(css).not.toMatch(
+      /\[data-theme="glass"\] \.locale-select \.MuiOutlinedInput-root \{[^}]*rgba\(15,\s*118,\s*110,\s*0\.36\)/,
+    );
+  });
+
+  it("fills the checked Glass radio dot with the accent color", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(
+      /\[data-theme="glass"\][\s\S]*radio_button_checked[\s\S]*path:last-child[\s\S]*fill:\s*#03DAC6/,
+    );
+  });
+
+  it("leaves Glass language flags in their own colors", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\[data-theme="glass"\] \.locale-mark svg \{[^}]*filter:\s*none/);
+    expect(css).toMatch(/\[data-theme="glass"\] \.locale-mark::after \{[^}]*content:\s*none/);
+    expect(css).toMatch(/\[data-theme="glass"\] \.locale-mark \{[^}]*border:\s*1px solid/);
+  });
+
+  it("keeps selected Glass cards dark with a teal gradient rim", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(
+      /\[data-theme="glass"\][\s\S]*list-item\[aria-selected="true"\][\s\S]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\][\s\S]*compare-side\.is-chosen[\s\S]*linear-gradient\(135deg,\s*#5eead4,\s*#03DAC6 50%,\s*#0f766e\)/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.choice-indicator \{[^}]*linear-gradient\(135deg,\s*#5eead4,\s*#03DAC6 50%,\s*#0f766e\)/,
+    );
+    expect(css).toMatch(/\[data-theme="glass"\] \.choice-indicator \{[^}]*mask-composite:\s*exclude/);
+    expect(css).not.toMatch(
+      /\[data-theme="glass"\][\s\S]*list-item\[aria-selected="true"\][^{]*\{[^}]*rgba\(3,\s*218,\s*198,\s*0\.72\)/,
+    );
+  });
+
+  it("paints a Glass Liked Songs cover with a bottom-to-top gradient", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\.cover-liked \{[^}]*background:\s*#014840/);
+    expect(css).toMatch(/\[data-theme="glass"\] \.cover-liked \{[^}]*linear-gradient\(\s*to top/);
   });
 
   it("describes what Theme covers", async () => {

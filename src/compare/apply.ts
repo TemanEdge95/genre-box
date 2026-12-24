@@ -41,17 +41,25 @@ export interface CompareResult {
 }
 
 /** Tracks to add to the chosen playlist, then tracks to remove from every other playlist in the group. */
-export function movesFor(group: CompareGroup, keepPlaylistId: string): { add: CompareMove[]; remove: CompareMove[] } {
+export function movesFor(
+  group: CompareGroup,
+  keepPlaylistId: string,
+  held: ReadonlySet<string> = new Set(),
+): { add: CompareMove[]; remove: CompareMove[] } {
   const keep = group.sides.find((side) => side.playlistId === keepPlaylistId);
   const present = new Set(keep?.tracks.map((track) => track.id) ?? []);
   const missing = [...new Set(group.sides.flatMap((side) => side.tracks.map((track) => track.id)))]
-    .filter((id) => !present.has(id))
+    .filter((id) => !present.has(id) && !held.has(id))
     .sort();
   return {
     add: missing.length > 0 ? [{ playlistId: keepPlaylistId, trackIds: missing }] : [],
     remove: group.sides
-      .filter((side) => side.playlistId !== keepPlaylistId && side.tracks.length > 0)
-      .map((side) => ({ playlistId: side.playlistId, trackIds: side.tracks.map((track) => track.id) })),
+      .filter((side) => side.playlistId !== keepPlaylistId)
+      .map((side) => ({
+        playlistId: side.playlistId,
+        trackIds: side.tracks.map((track) => track.id).filter((id) => !held.has(id)),
+      }))
+      .filter((side) => side.trackIds.length > 0),
   };
 }
 
@@ -71,6 +79,7 @@ export async function applyCompare(input: {
   groups: readonly CompareGroup[];
   choices: ReadonlyMap<string, string>;
   creates?: readonly CompareCreate[];
+  heldTrackIds?: ReadonlySet<string>;
   onProgress?: (message: string) => void;
   signal?: AbortSignal;
   previous?: CompareResult;
@@ -164,7 +173,7 @@ export async function applyCompare(input: {
     if ((input.creates ?? []).some((create) => create.key === chosenId) && !created) continue;
     const keep = created ?? chosenId;
     if (!created && !keep) continue;
-    const moves = movesFor(group, keep);
+    const moves = movesFor(group, keep, input.heldTrackIds);
     reportProgress(text.progress.movingArtist(index + 1, chosen.length, group.artistName));
     let added = true;
     for (const move of moves.add) {
@@ -282,6 +291,7 @@ export async function continueCompare(input: {
   groups: readonly CompareGroup[];
   choices: ReadonlyMap<string, string>;
   creates?: readonly CompareCreate[];
+  heldTrackIds?: ReadonlySet<string>;
   result: CompareResult;
   onProgress?: (message: string) => void;
   signal?: AbortSignal;
@@ -297,6 +307,7 @@ export async function retryCompare(input: {
   groups?: readonly CompareGroup[];
   choices?: ReadonlyMap<string, string>;
   creates?: readonly CompareCreate[];
+  heldTrackIds?: ReadonlySet<string>;
   onProgress?: (message: string) => void;
   signal?: AbortSignal;
   onResult?: (result: CompareResult) => void;
@@ -307,6 +318,7 @@ export async function retryCompare(input: {
       groups: input.groups,
       choices: input.choices,
       creates: input.creates,
+      heldTrackIds: input.heldTrackIds,
       result: input.result,
       onProgress: input.onProgress,
       signal: input.signal,
@@ -396,6 +408,7 @@ export async function confirmCompare(input: {
   groups: readonly CompareGroup[];
   choices: ReadonlyMap<string, string>;
   creates?: readonly CompareCreate[];
+  heldTrackIds?: ReadonlySet<string>;
   onProgress?: (message: string) => void;
   signal?: AbortSignal;
   onResult?: (result: CompareResult) => void;

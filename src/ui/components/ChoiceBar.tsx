@@ -55,6 +55,11 @@ export function ChoiceBar<T extends string>(props: {
       }}
     >
       <span
+        className={moving ? "choice-fill is-moving" : "choice-fill"}
+        aria-hidden="true"
+        style={{ width: frame.w, height: frame.h, transform: `translate(${frame.x}px, ${frame.y}px)` }}
+      />
+      <span
         className={moving ? "choice-indicator is-moving" : "choice-indicator"}
         aria-hidden="true"
         style={{ width: frame.w, height: frame.h, transform: `translate(${frame.x}px, ${frame.y}px)` }}

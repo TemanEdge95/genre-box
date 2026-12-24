@@ -1,8 +1,12 @@
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { CompareReview } from "../../src/compare/find";
 import { COMPARE_PAGE_SIZE, CompareView } from "../../src/ui/components/CompareView";
 import { testBrand } from "../support/brand";
+
+afterEach(() => {
+  cleanup();
+});
 
 const review: CompareReview = {
   groups: [
@@ -19,6 +23,30 @@ const review: CompareReview = {
 };
 
 describe("CompareView", () => {
+  it("lists held-back tracks on the artist card and pages that list", () => {
+    const held = Array.from({ length: 6 }, (_, index) => ({ id: `h${index + 1}`, name: `Held ${index + 1}` }));
+    const view = within(
+      render(
+        <CompareView
+          review={{
+            ...review,
+            groups: [{ ...review.groups[0]!, heldTracks: held }],
+          }}
+          brand={testBrand}
+          filter="ask"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          busy={false}
+        />,
+      ).container,
+    );
+    expect(view.getByText("These tracks stay where they are because they are already in a playlist with an excluded genre.")).toBeTruthy();
+    expect(view.getByText("Held 1")).toBeTruthy();
+    expect(view.queryByText("Held 6")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Next" }));
+    expect(view.getByText("Held 6")).toBeTruthy();
+  });
+
   it("offers each playlist the artist is in, and can skip the artist", async () => {
     const choices: Array<[string, string]> = [];
     const view = within(

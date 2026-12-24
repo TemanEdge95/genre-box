@@ -283,9 +283,54 @@ describe("scanPlaylist", () => {
       sourcePlaylistId: "source",
       excluded: ["#archive"],
     });
-    expect(getItems.mock.calls.map((call) => call[0])).toEqual(["source", "keep"]);
+    expect(getItems.mock.calls.map((call) => call[0])).toEqual(["source", "keep", "archive"]);
     expect(context.plan.rows[0]?.state).toBe("ask");
     expect(context.plan.rows[0]?.tags).toEqual([]);
+  });
+
+  it("skips only a source track that already lives in an excluded playlist", async () => {
+    const held = { id: "t-held", name: "Instrumental", kind: "track" as const, artists: [{ id: "a", name: "Artist" }] };
+    const free = { id: "t-free", name: "Song", kind: "track" as const, artists: [{ id: "a", name: "Artist" }] };
+    const playlists: PlaylistSummary[] = [
+      { id: "hip", name: "Hip Hop", description: "#hip_hop", trackCount: 0, canAddTracks: true },
+      { id: "inst", name: "Instrumental", description: "#instrumental", trackCount: 1, canAddTracks: true },
+    ];
+    const provider: LibraryProvider = {
+      id: "library",
+      label: "Library",
+      tagging: testTagging,
+      brand: testBrand,
+      async getAccount() {
+        return null;
+      },
+      async checkQuota() {},
+      async connect() {},
+      async disconnect() {},
+      async listPlaylists() {
+        return playlists;
+      },
+      async getItems(id: string) {
+        if (id === "source") return [held, free];
+        if (id === "inst") return [held];
+        return [];
+      },
+      async createPlaylist(input) {
+        return { id: "new", name: input.name, description: input.description, trackCount: 0, canAddTracks: true };
+      },
+      async addTracks() {},
+      async removeTracks() {},
+    };
+    const genres: GenreSource = { id: "genres", label: "Genres", isConfigured: () => false, getArtistTags: async () => [] };
+    const saved = memory([{ providerId: "library", artistIds: ["a"], tags: ["#hip_hop"], updatedAt: "t" }]);
+    const context = await scanPlaylist({
+      provider,
+      genres,
+      memory: saved,
+      sourcePlaylistId: "source",
+      excluded: ["#instrumental"],
+    });
+    expect(context.plan.rows.find((row) => row.item.id === "t-held")).toMatchObject({ state: "skipped", skipReason: "excluded" });
+    expect(context.plan.rows.find((row) => row.item.id === "t-free")?.state).not.toBe("skipped");
   });
 
   it("only reads playlists that have a tag in the description", async () => {

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, within } from "@testing-library/react";
+import { cleanup, render, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyTheme } from "../../src/preferences/theme";
 import { AppBar } from "../../src/ui/components/AppBar";
@@ -24,6 +24,7 @@ function sources(dir = SRC): string[] {
 }
 
 afterEach(() => {
+  cleanup();
   applyTheme("plain");
 });
 
@@ -111,6 +112,13 @@ describe("icon style", () => {
 
   it("covers every Material symbol name in the iOS outline set", () => {
     expect(Object.keys(IOS_SYMBOL_PATHS).sort()).toEqual(Object.keys(SYMBOL_PATHS).sort());
+  });
+
+  it("fills the checked Glass radio dot with the accent color", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.MuiRadio-root\.Mui-checked \[data-symbol="radio_button_checked"\] path:last-child \{[^}]*fill:\s*#03DAC6/,
+    );
   });
 
   it("draws Glass icons as iOS outline symbols", () => {
