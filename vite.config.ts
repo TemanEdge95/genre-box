@@ -4,6 +4,27 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 
+/**
+ * LightningCSS 1.33 drops unprefixed backdrop-filter when the WebKit fallback
+ * is also written. Chrome and Firefox need the standard property; Safari still
+ * uses the prefix.
+ */
+function keepStandardBackdropFilter() {
+  return {
+    name: "keep-standard-backdrop-filter",
+    generateBundle(_options: unknown, bundle: Record<string, { type: string; fileName?: string; source?: string | Uint8Array }>) {
+      for (const item of Object.values(bundle)) {
+        if (item.type !== "asset" || !item.fileName?.endsWith(".css") || item.source == null) continue;
+        const source = typeof item.source === "string" ? item.source : Buffer.from(item.source).toString();
+        item.source = source.replace(
+          /(^|[^-\w])-webkit-backdrop-filter:([^;}{]+)/g,
+          "$1backdrop-filter:$2;-webkit-backdrop-filter:$2",
+        );
+      }
+    },
+  };
+}
+
 /** iOS Home Screen can ignore a networked apple-touch-icon and draw a letter tile instead. */
 function appleTouchIconDataUri() {
   return {
@@ -18,6 +39,7 @@ function appleTouchIconDataUri() {
 
 export default defineConfig({
   plugins: [
+    keepStandardBackdropFilter(),
     appleTouchIconDataUri(),
     react(),
     VitePWA({
