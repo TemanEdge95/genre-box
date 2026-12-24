@@ -277,7 +277,10 @@ describe("theme", () => {
   it("paints Glass accent controls as see-through teal glass with white labels", async () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
     expect(css).toMatch(
-      /\[data-theme="glass"\] \.MuiButton-contained \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+      /\[data-theme="glass"\] \.MuiButton-contained \{[^}]*linear-gradient\(180deg,\s*rgba\(15,\s*118,\s*110,\s*0\.36\),\s*rgba\(3,\s*80,\s*76,\s*0\.28\)\)/,
+    );
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.MuiButton-contained \{[^}]*color:\s*#ffffff/,
     );
     expect(css).toMatch(
       /\[data-theme="glass"\] \.list-check[\s\S]*linear-gradient\(180deg,\s*rgba\(15,\s*118,\s*110,\s*0\.34\),\s*rgba\(3,\s*80,\s*76,\s*0\.26\)\)/,
@@ -285,7 +288,7 @@ describe("theme", () => {
     expect(css).toMatch(/mask-composite:\s*exclude/);
     expect(css).not.toMatch(/\[data-theme="glass"\] \.MuiButton-contained \{[^}]*rgba\(3,\s*218,\s*198,\s*0\.72\)/);
     expect(css).not.toMatch(
-      /\[data-theme="glass"\] \.MuiButton-contained \{[^}]*rgba\(15,\s*118,\s*110,\s*0\.36\)/,
+      /\[data-theme="glass"\] \.MuiButton-contained \{[^}]*rgba\(255,\s*255,\s*255,\s*0\.10\)/,
     );
   });
 
@@ -322,13 +325,23 @@ describe("theme", () => {
   it("keeps disabled Glass buttons on the glass gradient", async () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
     expect(css).toMatch(
-      /\[data-theme="glass"\] \.MuiButton-contained\.Mui-disabled \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+      /\[data-theme="glass"\] \.MuiButton-contained\.Mui-disabled \{[^}]*linear-gradient\(180deg,\s*rgba\(15,\s*118,\s*110,\s*0\.36\),\s*rgba\(3,\s*80,\s*76,\s*0\.28\)\)/,
     );
     expect(css).not.toMatch(
       /\[data-theme="glass"\] \.MuiButton-contained\.Mui-disabled \{[^}]*background-image:\s*none/,
     );
     expect(css).toMatch(
       /\[data-theme="glass"\] \.MuiButton-contained\.Mui-disabled \{[^}]*color:\s*rgba\(255,\s*255,\s*255,\s*0\.38\)/,
+    );
+  });
+
+  it("fades disabled Glass contained buttons with opacity", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(
+      /\[data-theme="glass"\] \.MuiButton-contained\.Mui-disabled \{[^}]*opacity:\s*0\.5/,
+    );
+    expect(css).not.toMatch(
+      /\[data-theme="glass"\] \.MuiButton-contained \{[^}]*opacity:\s*0\.5/,
     );
   });
 
@@ -348,6 +361,9 @@ describe("theme", () => {
     );
     expect(css).toMatch(
       /\[data-theme="glass"\] \.locale-select \.MuiOutlinedInput-root \{[^}]*linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.10\),\s*rgba\(18,\s*18,\s*18,\s*0\.32\)\)/,
+    );
+    expect(css).not.toMatch(
+      /\[data-theme="glass"\] \.MuiButton-outlined \{[^}]*rgba\(15,\s*118,\s*110,\s*0\.36\)/,
     );
     expect(css).not.toMatch(
       /\[data-theme="glass"\] \.MuiIconButton-root \{[^}]*rgba\(15,\s*118,\s*110,\s*0\.36\)/,
@@ -383,6 +399,7 @@ describe("theme", () => {
       /\[data-theme="glass"\] \.choice-indicator \{[^}]*linear-gradient\(135deg,\s*#5eead4,\s*#03DAC6 50%,\s*#0f766e\)/,
     );
     expect(css).toMatch(/\[data-theme="glass"\] \.choice-indicator \{[^}]*mask-composite:\s*exclude/);
+    expect(css).toMatch(/\[data-theme="glass"\] \.MuiButton-contained::after \{[^}]*mask-composite:\s*exclude/);
     expect(css).not.toMatch(
       /\[data-theme="glass"\][\s\S]*list-item\[aria-selected="true"\][^{]*\{[^}]*rgba\(3,\s*218,\s*198,\s*0\.72\)/,
     );
