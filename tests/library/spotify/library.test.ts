@@ -72,6 +72,13 @@ describe("createSpotifyLibrary", () => {
     expect(JSON.parse(String((removeCall?.[1] as RequestInit).body))).toEqual({
       items: [{ uri: "spotify:track:t1" }, { uri: "spotify:track:t2" }],
     });
+    await library.removeTracks("saved-tracks", ["t1", "t2"]);
+    const likedRemove = fetchMock.mock.calls.find((call) => {
+      const init = call[1] as RequestInit | undefined;
+      return String(call[0]).includes("/me/tracks") && init?.method === "DELETE";
+    });
+    expect(likedRemove).toBeTruthy();
+    expect(JSON.parse(String((likedRemove?.[1] as RequestInit).body))).toEqual({ ids: ["t1", "t2"] });
   });
 
   function signedIn(fetchMock: (input: RequestInfo | URL) => Promise<Response>, sleep: (ms: number) => Promise<void>) {

@@ -20,6 +20,7 @@ import { SymbolSwitch } from "./SymbolSwitch";
 import type { AppController } from "../../app/controller";
 import { APP_VERSION } from "../../app/version";
 import type { LibraryAccount } from "../../library/types";
+import { applyScheme, readScheme, saveScheme, type SchemeName } from "../../preferences/scheme";
 import { applyTheme, readTheme, saveTheme, type ThemeName } from "../../preferences/theme";
 import { LOCALES, accountLineFor, text, type Locale } from "../../text";
 import { BrandIcon } from "./Credit";
@@ -63,6 +64,7 @@ export function Settings({
   const [message, setMessage] = useState("");
   const [lightLoads, setLightLoads] = useState(() => controller.lightLoads?.() ?? true);
   const [themeName, setThemeName] = useState<ThemeName>(() => readTheme());
+  const [schemeName, setSchemeName] = useState<SchemeName>(() => readScheme());
   const [clearAsk, setClearAsk] = useState(false);
   const dirty = sections.some((section) =>
     section.fields.some((field) => (values[keyOf(section, field.id)] ?? "") !== section.getValue(field.id)),
@@ -189,6 +191,26 @@ export function Settings({
               >
                 <MenuItem value="plain">{text.settings.themePlain}</MenuItem>
                 <MenuItem value="glass">{text.settings.themeGlass}</MenuItem>
+              </Select>
+            </FormControl>
+            <Typography variant="body2" color="text.secondary" id="settings-scheme" sx={{ mt: 2 }}>
+              {text.settings.appearance}
+            </Typography>
+            <FormControl fullWidth className="locale-select">
+              <Select
+                labelId="settings-scheme"
+                value={schemeName}
+                IconComponent={ExpandMoreSymbol}
+                MenuProps={{ slotProps: { paper: { className: "locale-menu" } } }}
+                onChange={(event) => {
+                  const next = event.target.value as SchemeName;
+                  saveScheme(next);
+                  applyScheme(next);
+                  setSchemeName(next);
+                }}
+              >
+                <MenuItem value="light">{text.settings.schemeLight}</MenuItem>
+                <MenuItem value="dark">{text.settings.schemeDark}</MenuItem>
               </Select>
             </FormControl>
           </Box>

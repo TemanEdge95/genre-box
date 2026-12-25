@@ -147,7 +147,7 @@ export function createMockLibrary(deps: {
       await deps.sleep(WAITS.write);
       catalog = readCatalog(deps.storage);
       const playlist = playlistOf(playlistId);
-      if (!playlist?.canAddTracks) throw new Error(text.library.removeFailed(403));
+      if (!playlist || (playlist.id !== "saved-tracks" && !playlist.canAddTracks)) throw new Error(text.library.removeFailed(403));
       const drop = new Set(trackIds);
       catalog.items[playlistId] = (catalog.items[playlistId] ?? []).filter((item) => !drop.has(item.id));
       touch(playlist);

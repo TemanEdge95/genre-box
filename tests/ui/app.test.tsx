@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { testBrand } from "../support/brand";
 import { App } from "../../src/ui/App";
 import type { AppController } from "../../src/app/controller";
@@ -674,6 +674,8 @@ describe("App", () => {
     fireEvent.click(tools.getByRole("button", { name: "Move" }));
     expect(view.getByRole("heading", { name: "Move an artist" })).toBeTruthy();
     expect(within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Move" })).toBeTruthy();
+    expect(view.getByRole("radio", { name: "All playlists" })).toBeTruthy();
+    expect(view.getByRole("radio", { name: "Source playlist" })).toBeTruthy();
     fireEvent.click(tools.getByRole("button", { name: "Data" }));
     expect(view.getByRole("heading", { name: "Excluded genres" })).toBeTruthy();
     expect(view.getByRole("heading", { name: "Saved genres" })).toBeTruthy();
@@ -690,6 +692,43 @@ describe("App", () => {
     fireEvent.click(tools.getByRole("button", { name: "Sort" }));
     expect(view.getByRole("heading", { name: "Source playlist" })).toBeTruthy();
     expect(view.getByRole("group", { name: "Tools" })).toBeTruthy();
+  });
+
+  it("lets Move use every tagged playlist or one chosen source playlist", async () => {
+    localStorage.setItem("genre-box.how-it-works-seen", "1");
+    const move = vi.fn(async (_excluded: readonly string[], _onProgress?: (message: string) => void, _sourcePlaylistId?: string) => ({ groups: [], choices: {}, destinations: [] }));
+    const signedIn = {
+      ...controller,
+      async getAccount() {
+        return { providerId: "library", providerLabel: "Example Library", userLabel: "Ada" };
+      },
+      async listPlaylists() {
+        return [
+          { id: "saved-tracks", name: "Liked Songs", description: "", trackCount: 1, canAddTracks: false },
+          { id: "mix", name: "Friday Mix", description: "", trackCount: 1, canAddTracks: true },
+        ];
+      },
+      move,
+    } satisfies AppController;
+    const view = within(render(<App controller={signedIn} storageAvailable />).container);
+    fireEvent.click(within(await view.findByRole("group", { name: "Tools" })).getByRole("button", { name: "Move" }));
+    expect(view.getByRole("radio", { name: "All playlists" })).toHaveProperty("checked", true);
+    expect(view.getByText("Move gathers every main artist from the tagged playlists you can edit, or from one source playlist you pick. You choose where each artist should go.")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "How it works" }));
+    expect(view.getByText("Choose All playlists to gather artists from the tagged playlists you can edit, or Source playlist to gather artists from one playlist you pick.")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Continue" }));
+    await expect.poll(() => view.queryByRole("heading", { name: "How it works" })).toBeNull();
+    fireEvent.click(view.getByRole("radio", { name: "Source playlist" }));
+    expect(view.getByRole("heading", { name: "Source playlist" })).toBeTruthy();
+    expect(view.getByRole("option", { name: /Friday Mix/ })).toBeTruthy();
+    expect(view.getByRole("option", { name: /Liked Songs/ })).toBeTruthy();
+    const moveButton = within(view.getByRole("navigation", { name: "Playlist actions" })).getByRole("button", { name: "Move" }) as HTMLButtonElement;
+    expect(moveButton.disabled).toBe(true);
+    fireEvent.click(view.getByRole("option", { name: /Friday Mix/ }));
+    expect(moveButton.disabled).toBe(false);
+    fireEvent.click(moveButton);
+    await expect.poll(() => move.mock.calls.length).toBe(1);
+    expect(move.mock.calls[0]?.[2]).toBe("mix");
   });
 
   it("keeps an 8px gap between a screen title and its description", async () => {

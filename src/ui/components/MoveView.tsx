@@ -51,6 +51,20 @@ function TagRow({ tags }: { tags: readonly Tag[] | undefined }) {
   );
 }
 
+function SavedTagLine(props: { label: string; tags: readonly Tag[] | undefined }) {
+  const tags = props.tags ?? [];
+  return (
+    <Box className="data-tags">
+      <Typography variant="body2" color="text.secondary">{props.label}</Typography>
+      {tags.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">{text.data.none}</Typography>
+      ) : (
+        <TagRow tags={tags} />
+      )}
+    </Box>
+  );
+}
+
 function PresentSide(props: { side: CompareSide; brand: LibraryBrand }) {
   const [page, setPage] = useState(0);
   const pageCount = Math.max(1, Math.ceil(props.side.tracks.length / MOVE_TRACK_PAGE_SIZE));
@@ -362,6 +376,8 @@ function MoveCard(props: {
     <Card className="track-card">
       <CardContent>
         <Typography variant="h6" component="h3">{props.group.artistName}</Typography>
+        <SavedTagLine label={text.data.source} tags={props.group.sourceTags} />
+        <hr className="card-divider" />
         <Typography variant="body2" color="text.secondary">{props.choice === "skip" ? text.move.skipped : text.move.inPlaylists(props.group.sides.length)}</Typography>
         <Box className="compare-sides">
           {props.group.sides.map((side) => (

@@ -5,13 +5,17 @@ import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
 import CssBaseline from "@mui/material/CssBaseline";
+import FormControl from "@mui/material/FormControl";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import FormLabel from "@mui/material/FormLabel";
+import RadioGroup from "@mui/material/RadioGroup";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import Paper from "@mui/material/Paper";
 import { ThemeProvider } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
-import { theme } from "./theme";
+import { themeFor } from "./theme";
 import { isAbortError } from "../app/abort";
 import type { AppController } from "../app/controller";
 import { watchAppUpdate } from "../app/update";
@@ -23,6 +27,7 @@ import type { ApplyResult } from "../plan/apply";
 import { unfinishedParts } from "../plan/progress";
 import { confirmCount, type Plan } from "../plan/build";
 import { TUTORIAL_KEY } from "../preferences/keys";
+import { applyScheme, hasSavedScheme, readScheme, SCHEME_EVENT } from "../preferences/scheme";
 import { applyTheme, readTheme } from "../preferences/theme";
 import { scrollErrorIntoView } from "./scrollError";
 import { accountLineFor, applyLocale, readLocale, saveLocale, text, type Locale } from "../text";
@@ -36,6 +41,7 @@ import { ExcludedTags } from "./components/ExcludedTags";
 import { HowItWorks } from "./components/HowItWorks";
 import { PlanView, type Filter } from "./components/PlanView";
 import { PlaylistPicker } from "./components/PlaylistPicker";
+import { SymbolRadio } from "./components/SymbolRadio";
 import { ProgressBar } from "./components/ProgressBar";
 import { ReloadGenresIcon, ReloadPlaylistsIcon } from "./components/ReloadIcons";
 import { ResultView } from "./components/ResultView";
@@ -48,6 +54,7 @@ import type { MoveReview } from "../compare/find";
 /** `checking` is the first screen: it stays while the saved sign-in is tried, so Connect does not flash. */
 type Screen = "checking" | "connect" | "setup" | "playlists" | "settings" | "scan" | "plan" | "result" | "compare" | "compare-review" | "compare-result" | "move" | "move-review" | "move-result";
 type Tool = "sort" | "compare" | "move" | "data";
+type MoveScope = "all" | "source";
 const TOOLS: Tool[] = ["sort", "compare", "move", "data"];
 type Place = { screen: Screen; help: boolean };
 
@@ -99,8 +106,29 @@ function StorageError() {
 export function App(props: { controller: AppController | null; storageAvailable: boolean }) {
   applyLocale(readLocale());
   applyTheme(readTheme());
+  const [scheme, setScheme] = useState(() => {
+    const next = readScheme();
+    applyScheme(next);
+    return next;
+  });
+  useEffect(() => {
+    const sync = () => setScheme(readScheme());
+    window.addEventListener(SCHEME_EVENT, sync);
+    const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: light)") : null;
+    const follow = () => {
+      if (hasSavedScheme()) return;
+      const next = readScheme();
+      applyScheme(next);
+      setScheme(next);
+    };
+    media?.addEventListener("change", follow);
+    return () => {
+      window.removeEventListener(SCHEME_EVENT, sync);
+      media?.removeEventListener("change", follow);
+    };
+  }, []);
   return (
-    <ThemeProvider theme={theme}>
+    <ThemeProvider theme={themeFor(scheme)}>
       <CssBaseline />
       {!props.storageAvailable || !props.controller ? (
         <StorageError />
@@ -141,6 +169,8 @@ function Shell({ controller }: { controller: AppController }) {
   const [moveReview, setMoveReview] = useState<MoveReview | null>(null);
   const [moveResult, setMoveResult] = useState<CompareResult | null>(null);
   const [moveFilter, setMoveFilter] = useState<MoveFilter>("ask");
+  const [moveScope, setMoveScope] = useState<MoveScope>("all");
+  const [moveSourceId, setMoveSourceId] = useState("");
   const [error, setError] = useState("");
   const errorAlert = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState("");
@@ -455,7 +485,7 @@ function Shell({ controller }: { controller: AppController }) {
     setError("");
     setProgress(text.status.checkingPlaylists);
     const id = ++run.current;
-    void controller.move(readExcludedTags(localStorage), setProgress).then((review) => {
+    void controller.move(readExcludedTags(localStorage), setProgress, moveScope === "source" ? moveSourceId : undefined).then((review) => {
       if (run.current !== id) return;
       setMoveReview(review);
       setMoveFilter("ask");
@@ -786,6 +816,7 @@ function Shell({ controller }: { controller: AppController }) {
           </Card>
         ) : null}
         {tool === "move" ? (
+          <>
           <Card>
             <CardContent>
             <fieldset className="source-block">
@@ -796,9 +827,37 @@ function Shell({ controller }: { controller: AppController }) {
                 </div>
                 <Button className="help-action" variant="outlined" startIcon={<SymbolIcon name="info" />} onClick={() => setShowHelp(true)}>{text.actions.howItWorks}</Button>
               </div>
+              <FormControl className="scope">
+                <FormLabel id="move-scope">{text.move.scope.label}</FormLabel>
+                <RadioGroup
+                  aria-labelledby="move-scope"
+                  value={moveScope}
+                  onChange={(_, value) => setMoveScope(value as MoveScope)}
+                >
+                  <FormControlLabel value="all" control={<SymbolRadio color="primary" />} label={text.move.scope.all} />
+                  <FormControlLabel value="source" control={<SymbolRadio color="primary" />} label={text.move.scope.source} />
+                </RadioGroup>
+              </FormControl>
             </fieldset>
             </CardContent>
           </Card>
+          {moveScope === "source" ? (
+            <PlaylistPicker
+              frame
+              brand={controller.brand}
+              playlists={playlists}
+              value={moveSourceId}
+              onChange={setMoveSourceId}
+            >
+              <div className="source-heading">
+                <div className="copy-block">
+                  <Typography variant="h5" component="h2">{text.playlists.sourceLabel}</Typography>
+                  <Typography variant="body2" color="text.secondary">{text.move.sourceHint}</Typography>
+                </div>
+              </div>
+            </PlaylistPicker>
+          ) : null}
+          </>
         ) : null}
         {tool === "data" ? (
           <>
@@ -1015,7 +1074,7 @@ function Shell({ controller }: { controller: AppController }) {
                   variant="contained"
                   size="large"
                   startIcon={tool === "sort" ? <SymbolIcon name="sort" /> : tool === "move" ? <SymbolIcon name="arrow_forward" /> : <SymbolIcon name="compare_arrows" />}
-                  disabled={Boolean(progress) || (tool === "sort" && !sourceId)}
+                  disabled={Boolean(progress) || (tool === "sort" && !sourceId) || (tool === "move" && moveScope === "source" && !moveSourceId)}
                   onClick={tool === "sort" ? startScan : tool === "move" ? startMove : startCompare}
                 >
                   {tool === "sort" ? text.actions.scan : tool === "move" ? text.actions.move : text.actions.compare}

@@ -183,11 +183,8 @@ describe("locale", () => {
     expect(closedFlag?.querySelector("[data-part='frame']")).toBeNull();
     expect(closedFlag?.querySelector("[data-part='soft']")?.getAttribute("opacity")).toBe("0.78");
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
-    expect(css).toMatch(/\.locale-mark svg\s*\{[^}]*filter:\s*grayscale\(1\)/s);
-    expect(css).toMatch(/\.locale-mark::after\s*\{[^}]*mix-blend-mode:\s*color/s);
-    expect(css).toMatch(/\.locale-mark::after\s*\{[^}]*#64FFDA/s);
-    expect(css).toMatch(/\.locale-mark::after\s*\{[^}]*#03DAC6/s);
-    expect(css).toMatch(/\.locale-mark::after\s*\{[^}]*#018786/s);
+    expect(css).not.toMatch(/\.locale-mark svg\s*\{[^}]*filter:\s*grayscale/s);
+    expect(css).not.toMatch(/\.locale-mark::after\s*\{[^}]*mix-blend-mode:\s*color/s);
     fireEvent.mouseDown(select);
     const menu = within(document.body).getByRole("listbox");
     const english = within(menu).getByRole("option", { name: "English" });

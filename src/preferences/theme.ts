@@ -58,4 +58,12 @@ export function applyTheme(theme: ThemeName) {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.theme = theme;
   if (typeof window !== "undefined") window.dispatchEvent(new Event("genre-box-theme"));
+  const scheme = document.documentElement.dataset.scheme;
+  if (scheme === "light" || scheme === "dark") {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      const glass = theme === "glass";
+      meta.setAttribute("content", scheme === "light" ? (glass ? "#eef3f3" : "#f5f5f5") : glass ? "#16181a" : "#121212");
+    }
+  }
 }

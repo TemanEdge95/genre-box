@@ -154,8 +154,10 @@ beforeEach(() => {
 
 afterEach(() => {
   stubNavigator(windowsChrome);
-  localStorage.removeItem("genre-box.theme");
-  document.documentElement.removeAttribute("data-theme");
+    localStorage.removeItem("genre-box.theme");
+    localStorage.removeItem("genre-box.scheme");
+    document.documentElement.removeAttribute("data-theme");
+    document.documentElement.removeAttribute("data-scheme");
 });
 
 describe("theme", () => {
@@ -190,6 +192,20 @@ describe("theme", () => {
     fireEvent.click(within(document.body).getByRole("option", { name: "Glass" }));
     expect(document.documentElement.dataset.theme).toBe("glass");
     expect(localStorage.getItem("genre-box.theme")).toBe("glass");
+  });
+
+  it("shows Light and Dark under Theme and saves the choice", async () => {
+    stubNavigator(windowsChrome);
+    const view = within(render(<App controller={controller} storageAvailable />).container);
+    fireEvent.click(await view.findByRole("button", { name: "Settings" }));
+    const theme = view.getByRole("heading", { name: "Theme" }).closest(".MuiCard-root") as HTMLElement;
+    const scheme = within(theme).getByRole("combobox", { name: "Appearance" });
+    expect(theme.compareDocumentPosition(scheme) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.documentElement.dataset.scheme).toBe("dark");
+    fireEvent.mouseDown(scheme);
+    fireEvent.click(within(document.body).getByRole("option", { name: "Light" }));
+    expect(document.documentElement.dataset.scheme).toBe("light");
+    expect(localStorage.getItem("genre-box.scheme")).toBe("light");
   });
 
   it("restores Glass on the next visit", async () => {
@@ -382,9 +398,17 @@ describe("theme", () => {
 
   it("leaves Glass language flags in their own colors", async () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
-    expect(css).toMatch(/\[data-theme="glass"\] \.locale-mark svg \{[^}]*filter:\s*none/);
-    expect(css).toMatch(/\[data-theme="glass"\] \.locale-mark::after \{[^}]*content:\s*none/);
+    expect(css).not.toMatch(/\.locale-mark svg\s*\{[^}]*filter:\s*grayscale/);
+    expect(css).not.toMatch(/\.locale-mark::after\s*\{[^}]*mix-blend-mode:\s*color/);
     expect(css).toMatch(/\[data-theme="glass"\] \.locale-mark \{[^}]*border:\s*1px solid/);
+  });
+
+  it("leaves Plain playlist covers and language flags in their own colors", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).not.toMatch(/img\.cover\s*\{[^}]*filter:\s*grayscale/);
+    expect(css).not.toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after/);
+    expect(css).not.toMatch(/\.locale-mark svg\s*\{[^}]*filter:\s*grayscale/);
+    expect(css).not.toMatch(/\.locale-mark::after\s*\{[^}]*mix-blend-mode:\s*color/);
   });
 
   it("keeps selected Glass cards dark with a teal gradient rim", async () => {
@@ -409,6 +433,16 @@ describe("theme", () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
     expect(css).toMatch(/\.cover-liked \{[^}]*background:\s*#014840/);
     expect(css).toMatch(/\[data-theme="glass"\] \.cover-liked \{[^}]*linear-gradient\(\s*to top/);
+  });
+
+  it("paints light Plain and Glass with a darker teal accent on white", async () => {
+    const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
+    expect(css).toMatch(/\[data-scheme="light"\][\s\S]*--ink-accent:\s*#018786/);
+    expect(css).toMatch(/\[data-scheme="light"\][\s\S]*background:\s*#f5f5f5/);
+    expect(css).toMatch(/\[data-scheme="light"\]\[data-theme="glass"\][\s\S]*backdrop-filter:\s*blur/);
+    expect(css).toMatch(/\[data-scheme="light"\] \.cover-liked \{[^}]*background:\s*#03DAC6/);
+    expect(css).toMatch(/\[data-scheme="light"\] \.wait-figure[\s\S]*fill:\s*#f5f5f5/);
+    expect(css).toMatch(/\[data-scheme="light"\] \.wait-figure[\s\S]*stroke:\s*#018786/);
   });
 
   it("describes what Theme covers", async () => {

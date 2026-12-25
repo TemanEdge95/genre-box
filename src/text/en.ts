@@ -251,10 +251,10 @@ export const en = {
   moveHowItWorks: {
     title: "How it works",
     steps: [
-      "Move checks the same playlists Compare uses: ones you can edit, with genres, and without a genre excluded in Data.",
-      "Every main artist from those playlists is listed, even if they already sit in only one. The card shows which playlists they are in and the genres of each playlist.",
+      "Choose All playlists to gather artists from the tagged playlists you can edit, or Source playlist to gather artists from one playlist you pick.",
+      "Every main artist from that source is listed, even if they already sit in only one. The card shows which playlists they are in and the genres of each playlist.",
       "Pick the playlist to move them to, including a tagged playlist they are not in yet, or create a new one. You can also skip the artist. Nothing is written until you confirm.",
-      "Confirm once. The artist's tracks go to the playlist you picked and leave the other tagged playlists. This device then remembers the genres of that playlist for the artist.",
+      "Confirm once. The artist's tracks go to the playlist you picked and leave the other playlists they came from, including an untagged source. This device then remembers the genres of that playlist for the artist.",
     ],
   },
 
@@ -282,6 +282,9 @@ export const en = {
     themePlain: "Plain",
     themeGlass: "Glass",
     themeHint: "Theme changes the look of the whole app, including panels, controls, and icons.",
+    appearance: "Appearance",
+    schemeLight: "Light",
+    schemeDark: "Dark",
     signedOut: "Not signed in.",
     actionsLabel: "Settings actions",
     discogsTokenHint: "Optional. A saved personal token is used instead of the built-in key.",
@@ -417,8 +420,14 @@ export const en = {
 
   move: {
     title: "Move an artist",
-    hint: "Move gathers every main artist from the tagged playlists you can edit. Playlists with no genres, and playlists that use a genre excluded in Data, are left out. You choose where each artist should go.",
-    nothingToMove: "No main artists were found in the tagged playlists.",
+    hint: "Move gathers every main artist from the tagged playlists you can edit, or from one source playlist you pick. You choose where each artist should go.",
+    sourceHint: "Pick the playlist to move artists from. After you confirm, their tracks leave this playlist.",
+    scope: {
+      label: "Artists come from",
+      all: "All playlists",
+      source: "Source playlist",
+    },
+    nothingToMove: "No main artists were found.",
     inPlaylists: (count: number) => `In ${count} ${count === 1 ? "playlist" : "playlists"}`,
     destinations: "Move to",
     choosePlaylist: "Choose a playlist",

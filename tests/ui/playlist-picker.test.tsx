@@ -193,6 +193,7 @@ describe("PlaylistPicker layout", () => {
     const css = await import("node:fs").then((fs) => fs.readFileSync("src/ui/styles.css", "utf8"));
     expect(css).not.toMatch(/img\.cover\s*\{[^}]*filter:\s*grayscale/s);
     expect(css).not.toMatch(/\.cover-frame:has\(>\s*img\.cover\)::after/);
+    expect(css).not.toMatch(/\[data-theme="plain"\] img\.cover\s*\{[^}]*filter:\s*grayscale/s);
     const view = within(
       render(<PlaylistPicker brand={testBrand} playlists={playlists} value="" onChange={() => {}} storage={storage()} />).container,
     );

@@ -92,6 +92,14 @@ describe("mock library", () => {
     expect((await mock.listPlaylists()).some((playlist) => playlist.id === "kept")).toBe(true);
   });
 
+  it("removes a track from Liked Songs", async () => {
+    const { mock, storage } = library();
+    storage.setItem("genre-box.mock.signed-in", "1");
+    expect((await mock.getItems("saved-tracks")).some((item) => item.id === "joy-1")).toBe(true);
+    await mock.removeTracks("saved-tracks", ["joy-1"]);
+    expect((await mock.getItems("saved-tracks")).some((item) => item.id === "joy-1")).toBe(false);
+  });
+
   it("creates a playlist and keeps added tracks after a reload of the catalog", async () => {
     const storage = memoryStorage();
     const first = createMockLibrary({ storage, sleep: async () => {}, reload: () => {} });

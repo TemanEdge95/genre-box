@@ -4,6 +4,7 @@ import type { MemoryFile, TagMemory } from "../memory/types";
 import { parseMemoryFile } from "../memory/transfer";
 import { confirmCompare, continueCompare, movesFor, readCompared, retryCompare, type CompareResult } from "../compare/apply";
 import { findMoveArtists, moveDestinations, playlistsToCompare, samePlaylistName, type ArtistChoice, type CompareCreate, type CompareGroup, type CompareReview, type MoveReview } from "../compare/find";
+import { isUserPlaylist } from "../library/userPlaylists";
 import { confirmAndApply, continuePlan, retryFailed, type ApplyResult } from "../plan/apply";
 import { buildPlan, decisionsFromPlan, rowsCovered, type Plan } from "../plan/build";
 import { reloadGenres } from "./reload-genres";
@@ -97,7 +98,7 @@ export interface AppController {
   lastCompareResult(): CompareResult | null;
   loadMove(): Promise<MoveReview | null>;
   discardMove(): Promise<void>;
-  move(excluded: readonly Tag[], onProgress?: (message: string) => void): Promise<MoveReview>;
+  move(excluded: readonly Tag[], onProgress?: (message: string) => void, sourcePlaylistId?: string): Promise<MoveReview>;
   chooseMoveArtist(artistId: string, choice: ArtistChoice | null): MoveReview;
   createMovePlaylist(artistId: string, playlist: { name: string; tags: readonly Tag[] }): MoveReview | false;
   updateMovePlaylist(key: string, playlist: { name: string; tags: readonly Tag[] }): MoveReview | false;
@@ -191,8 +192,21 @@ export function createController(input: {
   function moveReviewOf(current: CompareDraft): MoveReview {
     return {
       ...reviewOf(current),
-      destinations: moveDestinations(current.playlists, library.tagging.tagsOf),
+      destinations: moveDestinations(
+        playlistsToCompare(current.playlists, library.tagging.tagsOf, current.excluded),
+        library.tagging.tagsOf,
+      ),
     };
+  }
+
+  async function withSavedArtistTags(groups: readonly CompareGroup[]): Promise<CompareGroup[]> {
+    return Promise.all(groups.map(async (group) => {
+      const saved = await memory.getArtistSource(library.id, group.artistId);
+      return {
+        ...group,
+        sourceTags: saved?.sourceTags.map((suggestion) => suggestion.tag) ?? [],
+      };
+    }));
   }
 
   function rememberMove(current: CompareDraft | null) {
@@ -445,9 +459,10 @@ export function createController(input: {
     listed: readonly PlaylistSummary[],
     itemsByPlaylist: Map<string, LibraryItem[]>,
     excluded: readonly Tag[],
+    sourcePlaylistId?: string,
   ) {
     const provider = lightLoads() ? reads : library;
-    const excludedPlaylists = playlistsWithExcludedTags(listed, library.tagging.tagsOf, excluded);
+    const excludedPlaylists = playlistsWithExcludedTags(listed, library.tagging.tagsOf, excluded, sourcePlaylistId);
     const excludedItems = new Map<string, LibraryItem[]>();
     for (const playlist of excludedPlaylists) {
       const saved = itemsByPlaylist.get(playlist.id);
@@ -985,13 +1000,16 @@ export function createController(input: {
     lastCompareResult: () => compareDraft?.result ?? null,
     async loadMove() {
       moveDraft = readMove(tutorialStorage);
-      return moveDraft ? moveReviewOf(moveDraft) : null;
+      if (!moveDraft) return null;
+      moveDraft = { ...moveDraft, groups: await withSavedArtistTags(moveDraft.groups) };
+      rememberMove(moveDraft);
+      return moveReviewOf(moveDraft);
     },
     async discardMove() {
       moveItems = new Map();
       rememberMove(null);
     },
-    async move(excluded, onProgress) {
+    async move(excluded, onProgress, sourcePlaylistId) {
       begin(onProgress);
       const savedOnly = Boolean(quotaRetryAt());
       const provider = jobLibrary();
@@ -1000,7 +1018,11 @@ export function createController(input: {
         listed = await guarded(() => provider.listPlaylists(), !savedOnly);
         if (!savedOnly && listed.length > 0) writePlaylistCache(tutorialStorage, listed);
       }
-      const included = playlistsToCompare(listed, library.tagging.tagsOf, excluded);
+      const tagged = playlistsToCompare(listed, library.tagging.tagsOf, excluded);
+      const source = sourcePlaylistId
+        ? listed.find((playlist) => playlist.id === sourcePlaylistId && isUserPlaylist(playlist))
+        : undefined;
+      const included = source && !tagged.some((playlist) => playlist.id === source.id) ? [...tagged, source] : tagged;
       const knownItems = savedOnly || lightLoads()
         ? new Map([...itemsByPlaylist(tutorialStorage, included), ...moveItems])
         : moveItems;
@@ -1020,10 +1042,16 @@ export function createController(input: {
         if (!read.itemsByPlaylist.has(id)) read.itemsByPlaylist.set(id, items);
       }
       moveItems = read.itemsByPlaylist;
-      const held = await readHeldIds(listed, moveItems, excluded);
-      const groups = withHeldTracks(read.groups, held);
+      const held = await readHeldIds(listed, moveItems, excluded, source?.id);
+      const found = source
+        ? read.groups.filter((group) => group.sides.some((side) => side.playlistId === source.id))
+        : read.groups;
+      const groups = await withSavedArtistTags(withHeldTracks(found, held));
       const creates = moveDraft?.creates ?? [];
-      const destinations = moveDestinations(read.playlists, library.tagging.tagsOf);
+      const destinations = moveDestinations(
+        playlistsToCompare(read.playlists, library.tagging.tagsOf, excluded),
+        library.tagging.tagsOf,
+      );
       const next: CompareDraft = {
         excluded: [...excluded],
         playlists: read.playlists,
@@ -1033,6 +1061,7 @@ export function createController(input: {
         creates,
         playlistNames: listed.map((playlist) => playlist.name),
         heldTrackIds: [...held],
+        sourcePlaylistId: source?.id,
         result: null,
       };
       rememberMove(next);
@@ -1116,7 +1145,7 @@ export function createController(input: {
           moveItems.set(playlist.id, await (lightLoads() ? reads : library).getItems(playlist.id));
         }
       }
-      const held = await readHeldIds(listed, moveItems, readExcludedTags(tutorialStorage));
+      const held = await readHeldIds(listed, moveItems, readExcludedTags(tutorialStorage), moveDraft.sourcePlaylistId);
       moveDraft = { ...moveDraft, groups: withHeldTracks(moveDraft.groups, held), heldTrackIds: [...held] };
       const outcome = await confirmCompare({
         provider: lightLoads() ? reads : library,
@@ -1148,7 +1177,7 @@ export function createController(input: {
           moveItems.set(playlist.id, await library.getItems(playlist.id));
         }
       }
-      const held = await readHeldIds(listed, moveItems, readExcludedTags(tutorialStorage));
+      const held = await readHeldIds(listed, moveItems, readExcludedTags(tutorialStorage), moveDraft.sourcePlaylistId);
       const result = moveDraft.result.parts
         ? await continueCompare({
           provider: library,
@@ -1222,6 +1251,7 @@ interface CompareDraft {
   creates?: CompareCreate[];
   playlistNames?: string[];
   heldTrackIds?: string[];
+  sourcePlaylistId?: string;
   result: CompareResult | null;
 }
 

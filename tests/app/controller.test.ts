@@ -141,7 +141,7 @@ describe("createController move", () => {
         },
       } as never,
       genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
-      memory: {} as never,
+      memory: { getArtistSource: async () => null } as never,
       tutorialStorage: storage(),
     });
     const review = await controller.move([]);
@@ -149,6 +149,110 @@ describe("createController move", () => {
     expect(review.choices).toEqual({});
     expect(review.destinations.map((entry) => entry.playlistId)).toEqual(["post", "rock"]);
     expect(review.groups[0]?.sides[0]?.tags).toEqual(["#post_punk"]);
+  });
+
+  it("puts the saved artist genres on each Move card", async () => {
+    const rows = [
+      { id: "post", name: "Post Punk", description: "#post_punk", trackCount: 1, canAddTracks: true, revision: "r1" },
+      { id: "rock", name: "Rock", description: "#rock", trackCount: 1, canAddTracks: true, revision: "r1" },
+    ];
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => rows,
+        getItems: async (id: string) => {
+          if (id === "post") return [{ id: "t1", name: "Song", kind: "track" as const, artists: [{ id: "ada", name: "Ada" }] }];
+          if (id === "rock") return [{ id: "t2", name: "Solo", kind: "track" as const, artists: [{ id: "bea", name: "Bea" }] }];
+          return [];
+        },
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {
+        getArtistSource: async (_providerId: string, artistId: string) => {
+          if (artistId === "ada") {
+            return {
+              providerId: "library",
+              artistId: "ada",
+              artistName: "Ada",
+              playlistTags: ["#punk_rock"],
+              sourceTags: [{ tag: "#gothic_rock", weight: 2 }],
+              updatedAt: "t",
+            };
+          }
+          return null;
+        },
+      } as never,
+      tutorialStorage: storage(),
+    });
+    const review = await controller.move([]);
+    expect(review.groups.find((group) => group.artistId === "ada")?.sourceTags).toEqual(["#gothic_rock"]);
+    expect(review.groups.find((group) => group.artistId === "bea")?.sourceTags).toEqual([]);
+    expect(review.groups.find((group) => group.artistId === "ada")?.playlistTags).toBeUndefined();
+  });
+
+  it("lists only artists from the chosen source playlist, and still shows their other tagged playlists", async () => {
+    const rows = [
+      { id: "post", name: "Post Punk", description: "#post_punk", trackCount: 1, canAddTracks: true, revision: "r1" },
+      { id: "rock", name: "Rock", description: "#rock", trackCount: 1, canAddTracks: true, revision: "r1" },
+      { id: "mix", name: "Friday Mix", description: "", trackCount: 2, canAddTracks: true, revision: "r1" },
+    ];
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => rows,
+        getItems: async (id: string) => {
+          if (id === "mix") {
+            return [
+              { id: "t1", name: "Song", kind: "track" as const, artists: [{ id: "ada", name: "Ada" }] },
+              { id: "t3", name: "Alone", kind: "track" as const, artists: [{ id: "cara", name: "Cara" }] },
+            ];
+          }
+          if (id === "post") return [{ id: "t1", name: "Song", kind: "track" as const, artists: [{ id: "ada", name: "Ada" }] }];
+          if (id === "rock") return [{ id: "t2", name: "Solo", kind: "track" as const, artists: [{ id: "bea", name: "Bea" }] }];
+          return [];
+        },
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: { getArtistSource: async () => null } as never,
+      tutorialStorage: storage(),
+    });
+    const review = await controller.move([], undefined, "mix");
+    expect(review.groups.map((group) => group.artistId)).toEqual(["ada", "cara"]);
+    expect(review.groups.find((group) => group.artistId === "ada")?.sides.map((side) => side.playlistId)).toEqual(["mix", "post"]);
+    expect(review.groups.find((group) => group.artistId === "cara")?.sides.map((side) => side.playlistId)).toEqual(["mix"]);
+    expect(review.destinations.map((entry) => entry.playlistId)).toEqual(["post", "rock"]);
+  });
+
+  it("takes a moved artist out of an untagged source playlist", async () => {
+    const addTracks = vi.fn(async () => {});
+    const removeTracks = vi.fn(async () => {});
+    const controller = createController({
+      library: {
+        ...library(),
+        listPlaylists: async () => [
+          { id: "post", name: "Post Punk", description: "#post_punk", trackCount: 0, canAddTracks: true, revision: "r1" },
+          { id: "mix", name: "Friday Mix", description: "", trackCount: 1, canAddTracks: true, revision: "r1" },
+        ],
+        getItems: async (id: string) => {
+          if (id === "mix") return [{ id: "t1", name: "Song", kind: "track" as const, artists: [{ id: "ada", name: "Ada" }] }];
+          return [];
+        },
+        addTracks,
+        removeTracks,
+      } as never,
+      genres: { id: "g", label: "G", isConfigured: () => false, getArtistTags: async () => [] },
+      memory: {
+        getArtistSource: async () => null,
+        saveArtistSource: async () => {},
+      } as never,
+      tutorialStorage: storage(),
+    });
+    await controller.move([], undefined, "mix");
+    controller.chooseMoveArtist("ada", "post");
+    const outcome = await controller.confirmMove();
+    expect(outcome.failed).toEqual([]);
+    expect(addTracks).toHaveBeenCalledWith("post", ["t1"]);
+    expect(removeTracks).toHaveBeenCalledWith("mix", ["t1"]);
   });
 
   it("moves an artist into a tagged playlist they are not in yet and remembers that playlist's genres", async () => {

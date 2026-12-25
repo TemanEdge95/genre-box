@@ -13,7 +13,7 @@ const CLIENT_FIELD = "client-id";
 const VERIFIER_KEY = "genre-box.spotify.verifier";
 const STATE_KEY = "genre-box.spotify.state";
 const SCOPES =
-  "user-read-private user-library-read playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public";
+  "user-read-private user-library-read user-library-modify playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public";
 /** Saved tracks are not a playlist, so they use an id no real playlist has. */
 const SAVED_TRACKS_ID = "saved-tracks";
 const WAITS = [1, 2, 4, 8, 16];
@@ -335,6 +335,16 @@ export function createSpotifyLibrary(deps: {
       }
     },
     async removeTracks(playlistId, trackIds) {
+      if (playlistId === SAVED_TRACKS_ID) {
+        for (const batch of chunk(trackIds, 50)) {
+          const response = await request("https://api.spotify.com/v1/me/tracks", {
+            method: "DELETE",
+            body: JSON.stringify({ ids: batch }),
+          });
+          if (!response.ok) throw new Error(text.library.removeFailed(response.status));
+        }
+        return;
+      }
       for (const batch of chunk(trackIds, 100)) {
         const response = await request(`https://api.spotify.com/v1/playlists/${playlistId}/items`, {
           method: "DELETE",

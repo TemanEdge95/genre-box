@@ -52,6 +52,69 @@ describe("MoveView", () => {
     expect(view.getByText("Held 6")).toBeTruthy();
   });
 
+  it("shows saved artist genres under the name, with a divider before the playlist count", () => {
+    const view = within(
+      render(
+        <MoveView
+          review={{
+            ...review,
+            groups: [{
+              ...review.groups[0]!,
+              sourceTags: ["#gothic_rock"],
+            }],
+          }}
+          brand={testBrand}
+          filter="ask"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          busy={false}
+        />,
+      ).container,
+    );
+    const card = view.getByRole("heading", { name: "Ada" }).closest(".track-card") as HTMLElement;
+    const body = within(card);
+    expect(body.queryByText("Playlist genres")).toBeNull();
+    expect(body.getByText("Genres")).toBeTruthy();
+    expect(body.getByText("#gothic_rock")).toBeTruthy();
+    const text = card.textContent ?? "";
+    expect(text.indexOf("Ada")).toBeLessThan(text.indexOf("Genres"));
+    expect(text.indexOf("Genres")).toBeLessThan(text.indexOf("In 2 playlists"));
+    const name = body.getByRole("heading", { name: "Ada" });
+    const genres = body.getByText("Genres");
+    const count = body.getByText("In 2 playlists");
+    const dividerBeforeGenres = [...card.querySelectorAll("hr.card-divider")].find((node) => {
+      const afterName = Boolean(name.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const beforeGenres = Boolean(node.compareDocumentPosition(genres) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return afterName && beforeGenres;
+    });
+    expect(dividerBeforeGenres).toBeUndefined();
+    const divider = [...card.querySelectorAll("hr.card-divider")].find((node) => {
+      const afterGenres = Boolean(genres.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const beforeCount = Boolean(node.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return afterGenres && beforeCount;
+    });
+    expect(divider).toBeTruthy();
+  });
+
+  it("shows None when the artist has no saved genres", () => {
+    const view = within(
+      render(
+        <MoveView
+          review={review}
+          brand={testBrand}
+          filter="ask"
+          onFilter={() => {}}
+          onChoose={() => {}}
+          busy={false}
+        />,
+      ).container,
+    );
+    const card = within(view.getByRole("heading", { name: "Ada" }).closest(".track-card") as HTMLElement);
+    expect(card.queryByText("Playlist genres")).toBeNull();
+    expect(card.getByText("Genres")).toBeTruthy();
+    expect(card.getAllByText("None")).toHaveLength(1);
+  });
+
   it("lists where the artist is, with each playlist's genres, and offers every tagged playlist", async () => {
     const choices: Array<[string, string]> = [];
     const view = within(
